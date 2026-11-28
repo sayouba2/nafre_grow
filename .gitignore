@@ -1,0 +1,7 @@
+node_modules/
+.expo/
+.env
+.env*.local
+server/history.json
+server/sms-config.json
+.DS_Store
