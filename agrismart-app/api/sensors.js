@@ -2,9 +2,15 @@ import { SERVER_URL } from '../config'
 
 // Fetch the latest sensor reading + alert thresholds from the server.
 export async function fetchSensors() {
-  const res = await fetch(`${SERVER_URL}/api/sensors`)
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
-  return res.json()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 6000)
+  try {
+    const res = await fetch(`${SERVER_URL}/api/sensors`, { signal: controller.signal })
+    if (!res.ok) throw new Error(`Capteur indisponible (${res.status}).`)
+    return await res.json()
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 // Ask the server (which calls OpenAI) for farming advice based on current data
@@ -15,21 +21,21 @@ export async function fetchRecommendations(payload) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
+  if (!res.ok) throw new Error(`Le serveur a répondu avec une erreur (${res.status}).`)
   return res.json()
 }
 
 // Sensor history series for charts. range: '24h' | '7d'
 export async function fetchHistory(range = '24h') {
   const res = await fetch(`${SERVER_URL}/api/history?range=${range}`)
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
+  if (!res.ok) throw new Error(`Le serveur a répondu avec une erreur (${res.status}).`)
   return res.json()
 }
 
 // --- SMS alerts settings ---
 export async function getSmsConfig() {
   const res = await fetch(`${SERVER_URL}/api/sms/config`)
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
+  if (!res.ok) throw new Error(`Le serveur a répondu avec une erreur (${res.status}).`)
   return res.json()
 }
 
@@ -39,7 +45,7 @@ export async function updateSmsConfig({ enabled, phone }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled, phone }),
   })
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
+  if (!res.ok) throw new Error(`Le serveur a répondu avec une erreur (${res.status}).`)
   return res.json()
 }
 
@@ -50,7 +56,7 @@ export async function sendTestSms(phone) {
     body: JSON.stringify({ phone }),
   })
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(json.error || `Server responded ${res.status}`)
+  if (!res.ok) throw new Error(json.error || `Envoi impossible (${res.status}).`)
   return json
 }
 
@@ -74,22 +80,23 @@ export async function fetchAnomalyDetails(payload) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  if (!res.ok) throw new Error(`Server responded ${res.status}`)
+  if (!res.ok) throw new Error(`Le serveur a répondu avec une erreur (${res.status}).`)
   return res.json()
 }
 
 // Send a plant photo (base64) + context to the server, which calls GPT-4o vision.
 // mode 'inspection' → stage/anomaly/ready verdict.
 // mode 'resolution' → checks whether a treated anomaly is now resolved.
-export async function analyzeInspection(payload) {
+export async function analyzeInspection(payload, signal) {
   const res = await fetch(`${SERVER_URL}/api/inspection`, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
-    throw new Error(`Server responded ${res.status} ${detail}`)
+    throw new Error(`Analyse indisponible (${res.status}). ${detail}`)
   }
   return res.json()
 }

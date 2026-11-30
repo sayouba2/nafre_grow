@@ -1,52 +1,37 @@
-import { View, Text, StyleSheet } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { Feather } from '@expo/vector-icons'
-import Animated, { FadeInLeft } from 'react-native-reanimated'
 import { colors, radius, type } from '../theme'
-import PressableScale from './ui/PressableScale'
+import Pill from './ui/Pill'
 
-const DOT = {
-  done: { bg: colors.primary, icon: 'check', ring: colors.primaryLight },
-  active: { bg: colors.accent, icon: 'navigation', ring: colors.accentLight },
-  locked: { bg: colors.surfaceAlt, icon: 'lock', ring: 'transparent' },
+const statusInfo = {
+  done: { label: 'Validé', tone: 'success', color: colors.success, icon: 'check' },
+  active: { label: 'En cours', tone: 'warning', color: colors.warning, icon: 'calendar' },
+  locked: { label: 'À venir', tone: 'neutral', color: colors.textMuted, icon: 'lock' },
 }
 
-export default function StageStepper({ stages, onPressStage }) {
+export default function StageStepper({ stages, stageDefs = [] }) {
   return (
     <View>
-      {stages.map((stage, i) => {
-        const cfg = DOT[stage.status] || DOT.locked
-        const isLast = i === stages.length - 1
-        const tappable = stage.status === 'active'
-        const iconColor = stage.status === 'locked' ? colors.textFaint : colors.white
-
+      {stages.map((stage, index) => {
+        const definition = stageDefs[stage.order_index]
+        const { color, label, icon, tone } = statusInfo[stage.status] ?? statusInfo.locked
         return (
-          <Animated.View key={stage.id} entering={FadeInLeft.duration(360).delay(i * 70)}>
-            <PressableScale
-              disabled={!tappable}
-              onPress={() => tappable && onPressStage?.(stage)}
-              style={styles.item}
-            >
-              <View style={styles.rail}>
-                <View style={[styles.ring, { backgroundColor: cfg.ring }]}>
-                  <View style={[styles.dot, { backgroundColor: cfg.bg }]}>
-                    <Feather name={cfg.icon} size={15} color={iconColor} />
-                  </View>
-                </View>
-                {!isLast ? <View style={[styles.line, stage.status === 'done' && { backgroundColor: colors.primary }]} /> : null}
+          <View key={stage.id} style={styles.row}>
+            <View style={styles.rail}>
+              <View style={[styles.node, { backgroundColor: color }]} />
+              {index < stages.length - 1 ? <View style={styles.line} /> : null}
+            </View>
+            <View style={[styles.stage, stage.status === 'active' && styles.active]}>
+              <View style={[styles.marker, stage.status === 'active' && styles.activeMarker]}>
+                <Feather name={icon} size={16} color={color} />
               </View>
-
-              <View style={[styles.body, tappable && styles.bodyActive]}>
-                <Text style={[styles.label, stage.status === 'locked' && styles.lockedLabel]}>{stage.label}</Text>
-                <Text style={[styles.status, tappable && { color: colors.accent }]}>
-                  {stage.status === 'done' && 'Terminé'}
-                  {stage.status === 'active' && 'En cours · appuie pour inspecter'}
-                  {stage.status === 'locked' && 'Verrouillé'}
-                </Text>
+              <View style={styles.body}>
+                <Text style={styles.label}>{stage.label}</Text>
+                {definition ? <Text style={styles.targets}>≈ {definition.durationDays} j · {definition.temp.min}–{definition.temp.max} °C · {definition.hum.min}–{definition.hum.max} %</Text> : null}
               </View>
-
-              {tappable ? <Feather name="chevron-right" size={20} color={colors.accent} /> : null}
-            </PressableScale>
-          </Animated.View>
+              <Pill label={label} tone={tone} style={styles.badge} />
+            </View>
+          </View>
         )
       })}
     </View>
@@ -54,14 +39,16 @@ export default function StageStepper({ stages, onPressStage }) {
 }
 
 const styles = StyleSheet.create({
-  item: { flexDirection: 'row', alignItems: 'center' },
-  rail: { width: 48, alignItems: 'center', alignSelf: 'stretch' },
-  ring: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
-  dot: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  line: { width: 2.5, flex: 1, backgroundColor: colors.border, marginVertical: 2, minHeight: 14 },
-  body: { flex: 1, paddingVertical: 14, paddingLeft: 10 },
-  bodyActive: { },
-  label: { ...type.title, color: colors.text },
-  lockedLabel: { color: colors.textFaint },
-  status: { ...type.caption, color: colors.textMuted, marginTop: 3 },
+  row: { flexDirection: 'row', gap: 7 },
+  rail: { width: 14, alignItems: 'center', marginTop: 20 },
+  node: { width: 10, height: 10, borderRadius: 5 },
+  line: { position: 'absolute', top: 11, width: 2, bottom: -18, backgroundColor: colors.border },
+  stage: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 9, padding: 10, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
+  active: { backgroundColor: colors.warningBg, borderColor: '#E7CB91' },
+  marker: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  activeMarker: { backgroundColor: colors.surface },
+  body: { flex: 1, minWidth: 0 },
+  label: { ...type.label, color: colors.ink },
+  targets: { ...type.caption, color: colors.textMuted },
+  badge: { paddingHorizontal: 7 },
 })

@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { ScrollView, View, Text, Image, StyleSheet, Alert } from 'react-native'
+import { View, Text, Image, StyleSheet, Platform } from 'react-native'
 import { Feather } from '@expo/vector-icons'
-import Animated, { FadeIn } from 'react-native-reanimated'
 
 import { useApp } from '../context/AppContext'
 import { getCrop, getStageDef } from '../data/crops'
@@ -10,8 +9,9 @@ import { addInspection, addAnomaly, openAnomaliesForStage, advanceStage } from '
 import { canAdvance, anomaliesFromVerdict } from '../logic/stageMachine'
 import { buildAgroContext } from '../logic/agroContext'
 import { pickPlantImage } from '../logic/capture'
-import { colors, type, radius, space } from '../theme'
-import Hero from '../components/ui/Hero'
+import { hapticSuccess } from '../utils/haptics'
+import { colors, type, radius } from '../theme'
+import Screen from '../components/ui/Screen'
 import Button from '../components/ui/Button'
 import VerdictCard from '../components/VerdictCard'
 
@@ -26,32 +26,38 @@ export default function InspectionScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false)
   const [verdict, setVerdict] = useState(null)
   const [gate, setGate] = useState(null)
-  const [analyzed, setAnalyzed] = useState(false) // a photo is analyzed only once
+  const [analyzed, setAnalyzed] = useState(false)
 
-  const choosePhoto = async () => {
-    const asset = await pickPlantImage()
-    if (asset) {
+  const [message, setMessage] = useState(null)
+  const [validating, setValidating] = useState(false)
+
+  const choosePhoto = async (source) => {
+    try {
+      const asset = await pickPlantImage(source)
+      if (!asset) return
       setPhoto(asset)
       setVerdict(null)
       setGate(null)
       setAnalyzed(false)
+      setMessage(null)
+    } catch {
+      setMessage('Impossible d’ouvrir la photo. Réessaie.')
     }
   }
 
   const analyze = async () => {
-    if (!photo?.base64) return Alert.alert('Photo requise', "Ajoute d'abord une photo du plant.")
-    if (analyzed || loading) return // guard against re-analyzing the same image
+    if (!photo?.base64 || analyzed || loading) return
+    setMessage(null)
     setLoading(true)
     try {
-      // Use the 24h average (not the live 2s reading) so a momentary spike
-      // never blocks a stage transition.
       let snapshot = { temperature: null, humidity: null }
       try {
         const s = await fetchSensors()
         const avg = s.avg24h
-        snapshot = avg && avg.temperature != null
-          ? { temperature: avg.temperature, humidity: avg.humidity }
-          : { temperature: s.temperature, humidity: s.humidity }
+        snapshot =
+          avg && avg.temperature != null
+            ? { temperature: avg.temperature, humidity: avg.humidity }
+            : { temperature: s.temperature, humidity: s.humidity }
       } catch {}
 
       const v = await analyzeInspection({
@@ -77,104 +83,90 @@ export default function InspectionScreen({ route, navigation }) {
         ready_to_advance: v.pret_a_avancer,
       })
 
-      // Create anomalies, but skip any whose type is already open for this stage
       const existing = await openAnomaliesForStage(stage.id)
       const existingTypes = new Set(existing.map((e) => e.type))
       const toCreate = anomaliesFromVerdict(v).filter((a) => !existingTypes.has(a.type))
       for (const a of toCreate) await addAnomaly(stage.id, inspectionId, a)
 
-      setAnalyzed(true) // lock this photo — must pick a new one to analyze again
-
+      setAnalyzed(true)
       const open = await openAnomaliesForStage(stage.id)
       setGate(canAdvance(v, open))
+      await refresh()
+      hapticSuccess()
 
-      if (toCreate.length > 0) {
-        Alert.alert('Suivi déclenché', "Une anomalie a été détectée. Résous-la dans l'onglet Suivi (photo de confirmation) avant de passer au stade suivant.")
-      }
-    } catch (e) {
-      Alert.alert("Analyse impossible", "L'IA n'a pas pu analyser cette photo. Vérifie la connexion au serveur et réessaie avec une image nette et bien éclairée du plant.")
+    } catch {
+      setMessage('L’analyse a échoué. Vérifie la connexion au serveur et réessaie avec une photo nette du plant.')
     } finally {
       setLoading(false)
     }
   }
 
   const validateStage = async () => {
-    const open = await openAnomaliesForStage(stage.id)
-    const g = canAdvance(verdict, open)
-    if (!g.allowed) {
-      setGate(g)
-      return Alert.alert('Passage bloqué', g.reason)
+    setValidating(true)
+    try {
+      const open = await openAnomaliesForStage(stage.id)
+      const nextGate = canAdvance(verdict, open)
+      setGate(nextGate)
+      if (!nextGate.allowed) return
+      await advanceStage(profile)
+      await refresh()
+      hapticSuccess()
+      navigation.goBack()
+    } catch {
+      setMessage('Le stade n’a pas pu être validé. Réessaie.')
+    } finally {
+      setValidating(false)
     }
-    const next = await advanceStage(profile)
-    await refresh()
-    Alert.alert('Stade validé', next ? `Passage au stade « ${next.label} ».` : 'Le cycle de culture est terminé !')
-    navigation.goBack()
-  }
-
-  if (!stage) {
-    return (
-      <View style={styles.center}>
-        <Text style={type.body}>Stade introuvable.</Text>
-      </View>
-    )
   }
 
   return (
-    <View style={styles.screen}>
-      <Hero eyebrow="Inspection" title={stage.label} subtitle="Photographie le plant : l'IA évalue son état et les anomalies." onBack={() => navigation.goBack()} />
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {photo ? (
-          <Animated.View entering={FadeIn.duration(350)}>
-            <Image source={{ uri: photo.uri }} style={styles.preview} />
-          </Animated.View>
-        ) : (
-          <View style={styles.placeholder}>
-            <Feather name="camera" size={30} color={colors.textFaint} />
-            <Text style={styles.placeholderText}>Aucune photo</Text>
-          </View>
-        )}
-
-        <Button title={photo ? 'Changer la photo' : 'Ajouter une photo'} icon="image" variant="secondary" onPress={choosePhoto} style={{ marginTop: 14 }} />
-        <Button
-          title={analyzed ? 'Photo déjà analysée' : "Analyser avec l'IA"}
-          icon={analyzed ? 'check' : 'cpu'}
-          loading={loading}
-          disabled={!photo || analyzed}
-          onPress={analyze}
-          style={{ marginTop: 10 }}
-        />
-        {analyzed ? (
-          <Text style={styles.analyzedHint}>Change la photo pour lancer une nouvelle analyse.</Text>
-        ) : null}
-
-        {verdict ? (
-          <View style={{ marginTop: 18 }}>
-            <VerdictCard verdict={verdict} />
-            {gate && !gate.allowed ? (
-              <View style={styles.blocked}>
-                <Feather name="lock" size={15} color={colors.warning} />
-                <Text style={styles.blockedText}>{gate.reason}</Text>
+    <Screen onBack={() => navigation.goBack()} eyebrow="Inspection" title={stage?.label ?? 'Stade introuvable'} subtitle={stage ? 'Photographie le plant entier à la lumière du jour.' : undefined}>
+      {stage?.status === 'active' ? (
+        <>
+          <View style={styles.capture}>
+            {photo ? <Image accessibilityLabel="Photo du plant à analyser" source={{ uri: photo.uri }} style={styles.preview} /> : (
+              <View style={styles.empty}>
+                <View style={styles.camera}><Feather name="camera" size={28} color={colors.ink} /></View>
+                <Text style={styles.emptyTitle}>Photo du plant</Text>
+                <Text style={styles.emptyText}>Cadre les feuilles et la tige pour faciliter l’analyse.</Text>
               </View>
-            ) : null}
-            {gate?.allowed ? (
-              <Button title="Valider le stade et continuer" icon="check-circle" onPress={validateStage} style={{ marginTop: 14 }} />
-            ) : null}
+            )}
+            <View style={styles.tools}>
+              {Platform.OS !== 'web' ? <Button icon="camera" title="Prendre une photo" variant="secondary" disabled={loading || validating} onPress={() => choosePhoto('camera')} style={styles.tool} /> : null}
+              <Button icon="image" title={photo ? 'Remplacer la photo' : 'Choisir une photo'} variant="secondary" disabled={loading || validating} onPress={() => choosePhoto('library')} style={styles.tool} />
+            </View>
           </View>
-        ) : null}
-      </ScrollView>
-    </View>
+          <Button title={loading ? 'Analyse en cours…' : analyzed ? 'Photo analysée' : 'Analyser la photo'} icon="activity" loading={loading} disabled={!photo || analyzed} onPress={analyze} />
+          {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
+          {verdict ? (
+            <View style={{ gap: 12 }}>
+              <Text accessibilityRole="header" style={styles.emptyTitle}>Résultat de l’inspection</Text>
+              <VerdictCard verdict={verdict} />
+              {gate && !gate.allowed ? (
+                <View style={styles.blocked}>
+                  <Feather name="lock" size={17} color={colors.warning} />
+                  <Text style={styles.blockedText}>{gate.reason}</Text>
+                </View>
+              ) : null}
+              {gate?.allowed ? <Button title="Valider le stade" icon="check" loading={validating} onPress={validateStage} /> : null}
+            </View>
+          ) : null}
+        </>
+      ) : stage ? <Text style={styles.emptyText}>Ce stade n’est plus en cours.</Text> : null}
+    </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, paddingBottom: 140 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-  preview: { width: '100%', height: 280, borderRadius: radius.lg, backgroundColor: colors.surfaceAlt },
-  placeholder: { width: '100%', height: 210, borderRadius: radius.lg, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderStyle: 'dashed' },
-  placeholderText: { ...type.bodyMed, color: colors.textFaint },
-  blocked: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.warningBg, borderRadius: radius.md, padding: 13, marginTop: 12 },
-  blockedText: { ...type.caption, color: colors.warning, flex: 1 },
-  analyzedHint: { ...type.caption, color: colors.textMuted, textAlign: 'center', marginTop: 8 },
+  capture: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface },
+  empty: { minHeight: 205, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 22, backgroundColor: colors.surfaceMuted },
+  camera: { width: 55, height: 55, backgroundColor: colors.primaryLight, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  emptyTitle: { ...type.h2, color: colors.ink },
+  emptyText: { ...type.body, color: colors.textSecondary, textAlign: 'center' },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12 },
+  tool: { flexGrow: 1 },
+  preview: { width: '100%', aspectRatio: 4 / 3, maxHeight: 360, backgroundColor: colors.surfaceAlt },
+  error: { ...type.body, color: colors.danger, backgroundColor: colors.dangerBg, padding: 12, borderRadius: radius.sm },
+  blocked: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13, backgroundColor: colors.warningBg, borderRadius: radius.sm },
+  blockedText: { ...type.bodyMed, flex: 1, color: colors.warning },
 })

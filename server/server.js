@@ -452,7 +452,13 @@ Dans "note", explique brièvement ton verdict (ex. "Feuillage bien vert, plus de
 Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
 { "resolved": boolean, "note": string }`
 
-  const prompt = mode === 'resolution' ? resolutionPrompt : inspectionPrompt
+  const photoPrompt = `Tu es un agronome. Analyse uniquement ce qui est visible sur la photo de cette plante.
+${cropType ? `Culture indiquée : ${cropType}. ` : ''}${soil ? `Type de sol indiqué : ${soil}.` : ''}
+Réponds en français simple, sans Markdown, avec un objet JSON :
+{"sante":"bonne|moyenne|mauvaise|indéterminée", "stade_detecte":"", "observation":"", "anomalie":{"presente":false,"type":"","gravite":"","description":""}, "recommandations":[]}.
+Décris les signes visibles, indique les causes comme probables et propose des vérifications ou des gestes adaptés. Ne déduis aucune mesure de capteur. Si la photo est floue ou ne montre pas de plante, réponds avec sante="indéterminée", explique le problème dans observation et demande une photo exploitable.`
+
+  const prompt = mode === 'resolution' ? resolutionPrompt : mode === 'photo' ? photoPrompt : inspectionPrompt
 
   try {
     const completion = await openai.chat.completions.create({
@@ -486,6 +492,7 @@ Réponds UNIQUEMENT par un objet JSON valide, sans texte autour :
     }
     if (json.raison_blocage) json.raison_blocage = stripMarkdown(json.raison_blocage)
     if (json.note) json.note = stripMarkdown(json.note)
+    if (json.observation) json.observation = stripMarkdown(json.observation)
     if (json.anomalie) {
       if (json.anomalie.type) json.anomalie.type = stripMarkdown(json.anomalie.type)
       if (json.anomalie.description) json.anomalie.description = stripMarkdown(json.anomalie.description)

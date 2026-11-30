@@ -1,89 +1,85 @@
-import { useEffect, useState, useCallback } from 'react'
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native'
-import { Feather } from '@expo/vector-icons'
+import { useEffect, useState } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
 import { fetchHistory } from '../api/sensors'
-import { colors, type, radius, shadow } from '../theme'
-import PressableScale from './ui/PressableScale'
+import { colors, radius, type } from '../theme'
+import Card from './ui/Card'
 import LineChart from './ui/LineChart'
+import ActionPressable from './ui/ActionPressable'
 
-// Tiny module-level cache so switching tabs doesn't re-fetch / flicker
 const cache = {}
-
-const RANGES = [
-  { key: '24h', label: '24h' },
+const ranges = [
+  { key: '24h', label: '24 heures' },
   { key: '7d', label: '7 jours' },
 ]
 
-export default function HistoryCard() {
-  const [range, setRange] = useState('24h')
-  const [points, setPoints] = useState(cache['24h']?.points ?? [])
-  const [loading, setLoading] = useState(!cache['24h'])
-
-  const load = useCallback(async (r) => {
-    if (cache[r]) setPoints(cache[r].points)
-    setLoading(!cache[r])
-    try {
-      const data = await fetchHistory(r)
-      cache[r] = { points: data.points }
-      setPoints(data.points)
-    } catch {
-      // keep whatever we had
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    load(range)
-  }, [range, load])
-
-  const temps = points.map((p) => p.temperature)
-  const hums = points.map((p) => p.humidity)
-
+function MeasureChart({ title, values, color, unit }) {
+  const average = values.length ? (values.reduce((sum, value) => sum + value, 0) / values.length).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) : '—'
   return (
-    <View style={[styles.card, shadow.card]}>
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Feather name="bar-chart-2" size={18} color={colors.primary} />
-          <Text style={styles.title}>Historique</Text>
-        </View>
-        <View style={styles.toggle}>
-          {RANGES.map((r) => (
-            <PressableScale key={r.key} onPress={() => setRange(r.key)} style={[styles.seg, range === r.key && styles.segActive]}>
-              <Text style={[styles.segText, range === r.key && styles.segTextActive]}>{r.label}</Text>
-            </PressableScale>
-          ))}
-        </View>
+    <View style={styles.chart}>
+      <View style={styles.chartHeader}>
+        <Text style={[styles.metric, { color }]}>{title}</Text>
+        <Text style={styles.caption}>{values.length ? `Moyenne ${average} ${unit}` : 'Aucune mesure'}</Text>
       </View>
-
-      {loading ? (
-        <ActivityIndicator color={colors.primary} style={{ marginVertical: 30 }} />
-      ) : (
-        <>
-          <View style={styles.chartBlock}>
-            <Text style={[styles.chartLabel, { color: colors.danger }]}>🌡️ Température (°C)</Text>
-            <LineChart values={temps} color={colors.danger} unit="°" />
-          </View>
-          <View style={styles.chartBlock}>
-            <Text style={[styles.chartLabel, { color: colors.primary }]}>💧 Humidité (%)</Text>
-            <LineChart values={hums} color="#1f7ae0" unit="%" />
-          </View>
-        </>
-      )}
+      {values.length ? <LineChart values={values} color={color} unit={unit} /> : null}
     </View>
   )
 }
 
+export default function HistoryCard() {
+  const [range, setRange] = useState('24h')
+  const [result, setResult] = useState(null)
+  const points = result?.range === range ? result.points : cache[range]
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      try {
+        const data = await fetchHistory(range)
+        cache[range] = data.points ?? []
+        if (active) setResult({ range, points: cache[range] })
+      } catch {
+        if (active) setResult({ range, points: cache[range] ?? [], error: true })
+      }
+    }
+    load()
+    return () => { active = false }
+  }, [range])
+
+  return (
+    <Card style={styles.card}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Historique capteurs</Text>
+        <View style={styles.ranges}>
+          {ranges.map((item) => (
+            <ActionPressable key={item.key} accessibilityState={{ selected: range === item.key }} onPress={() => setRange(item.key)} haptic style={[styles.range, range === item.key && styles.active]}>
+              <Text style={[styles.rangeText, range === item.key && styles.activeText]}>{item.label}</Text>
+            </ActionPressable>
+          ))}
+        </View>
+      </View>
+      {!points ? <Text style={styles.caption}>Chargement des mesures…</Text> : points.length ? (
+        <>
+          <MeasureChart title="Température" values={points.map((p) => p.temperature).filter((value) => value != null)} color={colors.primary} unit="°C" />
+          <MeasureChart title="Humidité" values={points.map((p) => p.humidity).filter((value) => value != null)} color={colors.water} unit="%" />
+        </>
+      ) : (
+        <Text style={styles.caption}>{result?.range === range && result.error ? 'Historique indisponible.' : 'Aucune mesure sur cette période.'}</Text>
+      )}
+    </Card>
+  )
+}
+
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 18, margin: 6, borderWidth: 1, borderColor: colors.border },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  title: { ...type.h2, color: colors.text },
-  toggle: { flexDirection: 'row', backgroundColor: colors.surfaceAlt, borderRadius: radius.pill, padding: 3 },
-  seg: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill },
-  segActive: { backgroundColor: colors.primary },
-  segText: { ...type.caption, color: colors.textMuted },
-  segTextActive: { color: colors.white },
-  chartBlock: { marginTop: 14 },
-  chartLabel: { ...type.label, marginBottom: 8 },
+  card: { gap: 13 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  title: { ...type.h2, color: colors.ink },
+  ranges: { flexDirection: 'row', gap: 3, padding: 3, backgroundColor: colors.surfaceAlt, borderRadius: radius.sm },
+  range: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 9, borderRadius: radius.xs },
+  active: { backgroundColor: colors.ink },
+  rangeText: { ...type.caption, color: colors.textSecondary },
+  activeText: { color: colors.white },
+  chart: { paddingTop: 10, borderTopWidth: 1, borderColor: colors.border },
+  chartHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: 5 },
+  metric: { ...type.label },
+  caption: { ...type.caption, color: colors.textMuted },
 })

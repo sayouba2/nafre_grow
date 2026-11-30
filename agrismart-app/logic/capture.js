@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker'
-import { Alert } from 'react-native'
+import { Alert, Platform } from 'react-native'
 
 // Compress enough to keep the base64 payload small for the API call.
 const OPTIONS = { base64: true, quality: 0.4, allowsEditing: true, aspect: [4, 3] }
@@ -20,12 +20,14 @@ async function fromLibrary() {
 }
 
 // Ask the user: camera or gallery, then return { uri, base64 } or null.
-export function pickPlantImage() {
-  return new Promise((resolve) => {
+export function pickPlantImage(source) {
+  if (source === 'camera') return fromCamera()
+  if (source === 'library' || Platform.OS === 'web') return fromLibrary()
+  return new Promise((resolve, reject) => {
     Alert.alert('Photo du plant', 'Comment veux-tu ajouter la photo ?', [
-      { text: 'Caméra', onPress: async () => resolve(await fromCamera()) },
-      { text: 'Galerie', onPress: async () => resolve(await fromLibrary()) },
+      { text: 'Caméra', onPress: () => fromCamera().then(resolve, reject) },
+      { text: 'Galerie', onPress: () => fromLibrary().then(resolve, reject) },
       { text: 'Annuler', style: 'cancel', onPress: () => resolve(null) },
-    ])
+    ], { cancelable: true, onDismiss: () => resolve(null) })
   })
 }

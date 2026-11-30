@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { ScrollView, View, Text, Image, StyleSheet, ActivityIndicator, Linking, Alert } from 'react-native'
+import { View, Text, Image, StyleSheet, Linking, Alert } from 'react-native'
 import { Feather } from '@expo/vector-icons'
 import * as Speech from 'expo-speech'
 import { setAudioModeAsync, createAudioPlayer } from 'expo-audio'
@@ -10,29 +10,34 @@ import { getCrop } from '../data/crops'
 import { getAnomaly, getInspection, saveAnomalyDetails } from '../db/repo'
 import { fetchAnomalyDetails, fetchTts } from '../api/sensors'
 import { buildAgroContext } from '../logic/agroContext'
-import { colors, type, radius, space, shadow } from '../theme'
-import Hero from '../components/ui/Hero'
+import { colors, type, radius, font } from '../theme'
+import Screen from '../components/ui/Screen'
+import Card from '../components/ui/Card'
 import Pill from '../components/ui/Pill'
 import Button from '../components/ui/Button'
-import PressableScale from '../components/ui/PressableScale'
+import IconCircle from '../components/ui/IconCircle'
+import ActionPressable from '../components/ui/ActionPressable'
+import Skeleton from '../components/ui/Skeleton'
 
 const SEVERITY_TONE = { faible: 'warning', moyenne: 'warning', 'élevée': 'danger', elevée: 'danger' }
 
 function Section({ icon, title, items }) {
   if (!items?.length) return null
   return (
-    <View style={styles.section}>
+    <Card>
       <View style={styles.sectionHead}>
-        <Feather name={icon} size={16} color={colors.primary} />
+        <IconCircle name={icon} color={colors.primary} bg={colors.primaryLight} size={32} iconSize={15} />
         <Text style={styles.sectionTitle}>{title}</Text>
       </View>
-      {items.map((it, i) => (
-        <View key={i} style={styles.itemRow}>
-          <View style={styles.bullet} />
-          <Text style={styles.itemText}>{it}</Text>
-        </View>
-      ))}
-    </View>
+      <View style={{ gap: 8, marginTop: 10 }}>
+        {items.map((it, i) => (
+          <View key={i} style={styles.itemRow}>
+            <View style={styles.bullet} />
+            <Text style={styles.itemText}>{it}</Text>
+          </View>
+        ))}
+      </View>
+    </Card>
   )
 }
 
@@ -50,7 +55,6 @@ export default function AnomalyDetailScreen({ route, navigation }) {
   const playerRef = useRef(null)
   const ttsUri = `${FileSystem.cacheDirectory}tts_${anomalyId}.mp3`
 
-  // Parse the original verdict to recover the AI's description + health
   const verdict = (() => {
     try {
       return inspection?.verdict_json ? JSON.parse(inspection.verdict_json) : null
@@ -60,14 +64,14 @@ export default function AnomalyDetailScreen({ route, navigation }) {
   })()
   const stage = anomaly ? stages.find((s) => s.id === anomaly.stage_id) : null
 
-  // force = true regenerates even if a cached explanation exists
   const load = useCallback(
     async (force = false) => {
       setLoading(true)
       setError(null)
-      // Regenerating invalidates the cached voice-over too
       if (force) {
-        try { await FileSystem.deleteAsync(ttsUri, { idempotent: true }) } catch {}
+        try {
+          await FileSystem.deleteAsync(ttsUri, { idempotent: true })
+        } catch {}
       }
       try {
         const a = await getAnomaly(anomalyId)
@@ -75,7 +79,6 @@ export default function AnomalyDetailScreen({ route, navigation }) {
         const insp = a?.inspection_id ? await getInspection(a.inspection_id) : null
         setInspection(insp)
 
-        // Use the cached explanation if we have one (avoids re-calling the AI)
         if (!force && a?.details_json) {
           try {
             setDetails(JSON.parse(a.details_json))
@@ -99,30 +102,30 @@ export default function AnomalyDetailScreen({ route, navigation }) {
           ...buildAgroContext(profile),
         })
         setDetails(d)
-        await saveAnomalyDetails(anomalyId, d) // cache for next time
-      } catch (e) {
+        await saveAnomalyDetails(anomalyId, d)
+      } catch {
         setError("Impossible de charger l'explication. Vérifie la connexion au serveur.")
       } finally {
         setLoading(false)
       }
     },
-    [anomalyId, profile, stages]
+    [anomalyId, profile, stages, ttsUri]
   )
 
   useEffect(() => {
     load()
   }, [load])
 
-  // Let audio play even when the iPhone's silent switch is ON, and clean up on exit
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true }).catch(() => {})
     return () => {
-      try { playerRef.current?.remove() } catch {}
+      try {
+        playerRef.current?.remove()
+      } catch {}
       Speech.stop()
     }
   }, [])
 
-  // Assemble a readable French text for text-to-speech
   const speechText = (() => {
     if (!details) return ''
     const parts = [
@@ -137,12 +140,13 @@ export default function AnomalyDetailScreen({ route, navigation }) {
   })()
 
   const stopSpeech = () => {
-    try { playerRef.current?.pause() } catch {}
+    try {
+      playerRef.current?.pause()
+    } catch {}
     Speech.stop()
     setSpeaking(false)
   }
 
-  // Device TTS fallback (used if ElevenLabs has no key or fails)
   const speakWithDevice = () => {
     Speech.speak(speechText, {
       language: 'fr-FR',
@@ -163,15 +167,16 @@ export default function AnomalyDetailScreen({ route, navigation }) {
 
     await setAudioModeAsync({ playsInSilentMode: true }).catch(() => {})
 
-    // Primary path: realistic ElevenLabs voice, cached on the device
     try {
       setAudioBusy(true)
       const info = await FileSystem.getInfoAsync(ttsUri)
       if (!info.exists) {
-        const b64 = await fetchTts(speechText) // throws if no key / network error
+        const b64 = await fetchTts(speechText)
         await FileSystem.writeAsStringAsync(ttsUri, b64, { encoding: FileSystem.EncodingType.Base64 })
       }
-      try { playerRef.current?.remove() } catch {}
+      try {
+        playerRef.current?.remove()
+      } catch {}
       const player = createAudioPlayer(ttsUri)
       playerRef.current = player
       player.addListener('playbackStatusUpdate', (s) => {
@@ -179,8 +184,7 @@ export default function AnomalyDetailScreen({ route, navigation }) {
       })
       player.play()
       setSpeaking(true)
-    } catch (e) {
-      // Fallback: device TTS
+    } catch {
       speakWithDevice()
     } finally {
       setAudioBusy(false)
@@ -188,44 +192,56 @@ export default function AnomalyDetailScreen({ route, navigation }) {
   }
 
   const openResource = (requete) => {
-    const url = `https://www.google.com/search?q=${encodeURIComponent(requete)}`
-    Linking.openURL(url)
+    Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(requete)}`)
   }
 
   const cropLabel = profile ? getCrop(profile.crop_type)?.label : ''
   const tone = SEVERITY_TONE[(anomaly?.severity || '').toLowerCase()] || 'danger'
 
   return (
-    <View style={styles.screen}>
-      <Hero eyebrow="Détail de l'anomalie" title={anomaly?.type ?? 'Anomalie'} onBack={() => navigation.goBack()} />
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {inspection?.photo_uri ? <Image source={{ uri: inspection.photo_uri }} style={styles.photo} /> : null}
-
-        <View style={styles.metaRow}>
-          {anomaly?.severity ? <Pill label={`Gravité ${anomaly.severity}`} tone={tone} icon="alert-triangle" /> : null}
-          {stage ? <Pill label={stage.label} tone="neutral" icon="git-commit" /> : null}
-        </View>
-
-        {verdict?.anomalie?.description ? (
-          <Text style={styles.observation}>{verdict.anomalie.description}</Text>
+    <Screen onBack={() => navigation.goBack()} eyebrow="Diagnostic" title={anomaly?.type ?? 'Anomalie'} subtitle={stage?.label}>
+        {inspection?.photo_uri ? (
+          <View style={styles.photoWrap}>
+            <Image accessibilityLabel="Photo de l’inspection" source={{ uri: inspection.photo_uri }} style={styles.photo} />
+          </View>
         ) : null}
 
-        {/* Listen button */}
-        <Button
-          title={audioBusy ? 'Préparation de la voix…' : speaking ? 'Arrêter la lecture' : "Écouter l'explication"}
-          icon={speaking ? 'square' : 'volume-2'}
-          variant={speaking ? 'danger' : 'secondary'}
-          loading={audioBusy}
-          onPress={toggleSpeech}
-          disabled={loading || !!error}
-          style={{ marginTop: 14 }}
-        />
+        {anomaly ? (
+          <View style={styles.metaRow}>
+            {anomaly.severity ? <Pill label={`Gravité ${anomaly.severity}`} tone={tone} icon="alert-triangle" /> : null}
+            <Pill label={anomaly.status === 'resolved' ? 'Résolue' : 'À traiter'} tone={anomaly.status === 'resolved' ? 'success' : 'neutral'} />
+          </View>
+        ) : null}
+
+        {verdict?.anomalie?.description ? (
+          <View style={styles.quoteBox}>
+            <Text style={styles.observation}>{verdict.anomalie.description}</Text>
+          </View>
+        ) : null}
+
+        {details && !loading && !error ? (
+          <ActionPressable
+            onPress={toggleSpeech}
+            disabled={audioBusy}
+            accessibilityState={{ busy: audioBusy }}
+            haptic
+            style={styles.audioBar}
+          >
+            <View style={styles.playCircle}>
+              <Feather name={speaking ? 'square' : 'volume-2'} size={19} color={colors.primaryDark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.audioTitle}>{audioBusy ? 'Préparation de la voix…' : speaking ? 'Arrêter la lecture' : 'Écouter le diagnostic'}</Text>
+              <Text style={styles.audioSub}>Lecture audio en français</Text>
+            </View>
+          </ActionPressable>
+        ) : null}
 
         {loading ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator color={colors.primary} />
-            <Text style={styles.loadingText}>L'IA prépare une explication détaillée…</Text>
+          <View style={{ gap: 12 }}>
+            <Skeleton height={90} />
+            <Skeleton height={130} />
+            <Skeleton height={130} />
           </View>
         ) : error ? (
           <View style={styles.errorBox}>
@@ -233,65 +249,114 @@ export default function AnomalyDetailScreen({ route, navigation }) {
             <Button title="Réessayer" icon="refresh-cw" variant="secondary" onPress={() => load(true)} style={{ marginTop: 12 }} />
           </View>
         ) : details ? (
-          <View style={[styles.card, shadow.card]}>
-            {details.resume ? <Text style={styles.resume}>{details.resume}</Text> : null}
+          <View style={{ gap: 12 }}>
+            {details.resume ? (
+              <Card>
+                <Text style={styles.resumeLabel}>Résumé</Text>
+                <Text style={styles.resume}>{details.resume}</Text>
+              </Card>
+            ) : null}
+
             <Section icon="help-circle" title="Causes probables" items={details.causes} />
             <Section icon="eye" title="Symptômes à observer" items={details.symptomes} />
-            <Section icon="tool" title="Traitement" items={details.traitement} />
+            <Section icon="tool" title="Traitement recommandé" items={details.traitement} />
             <Section icon="shield" title="Prévention" items={details.prevention} />
 
-            {/* Web resources */}
-            <View style={styles.section}>
+            <Card>
               <View style={styles.sectionHead}>
-                <Feather name="external-link" size={16} color={colors.primary} />
+                <IconCircle name="external-link" color={colors.primary} bg={colors.primaryLight} size={32} iconSize={15} />
                 <Text style={styles.sectionTitle}>Pour aller plus loin</Text>
               </View>
-              {(details.ressources?.length
-                ? details.ressources
-                : [{ titre: `${anomaly?.type} ${cropLabel}`, requete: `${anomaly?.type} ${cropLabel} traitement` }]
-              ).map((r, i) => (
-                <PressableScale key={i} onPress={() => openResource(r.requete || r.titre)} style={styles.resourceRow}>
-                  <Feather name="search" size={15} color={colors.primary} />
-                  <Text style={styles.resourceText}>{r.titre}</Text>
+              <View style={{ marginTop: 8 }}>
+                {(details.ressources?.length
+                  ? details.ressources
+                  : [{ titre: `${anomaly?.type} ${cropLabel}`, requete: `${anomaly?.type} ${cropLabel} traitement` }]
+                ).map((r, i) => (
+                  <ActionPressable key={i} haptic onPress={() => openResource(r.requete || r.titre)} style={styles.resourceRow}>
+                    <Feather name="search" size={15} color={colors.primary} />
+                    <Text style={styles.resourceText}>{r.titre}</Text>
+                    <Feather name="chevron-right" size={16} color={colors.textFaint} />
+                  </ActionPressable>
+                ))}
+                <ActionPressable
+                  haptic
+                  onPress={() =>
+                    Linking.openURL(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${anomaly?.type} ${cropLabel}`)}`)
+                  }
+                  style={styles.resourceRow}
+                >
+                  <Feather name="youtube" size={15} color={colors.danger} />
+                  <Text style={styles.resourceText}>Vidéos : {anomaly?.type} ({cropLabel})</Text>
                   <Feather name="chevron-right" size={16} color={colors.textFaint} />
-                </PressableScale>
-              ))}
-              <PressableScale
-                onPress={() => Linking.openURL(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${anomaly?.type} ${cropLabel}`)}`)}
-                style={styles.resourceRow}
-              >
-                <Feather name="youtube" size={15} color={colors.danger} />
-                <Text style={styles.resourceText}>Vidéos : {anomaly?.type} ({cropLabel})</Text>
-                <Feather name="chevron-right" size={16} color={colors.textFaint} />
-              </PressableScale>
-            </View>
+                </ActionPressable>
+              </View>
+            </Card>
 
-            <Button title="Régénérer l'explication" icon="refresh-cw" variant="ghost" onPress={() => load(true)} style={{ marginTop: 18 }} />
+            <Button
+              title="Régénérer l'explication"
+              icon="refresh-cw"
+              variant="ghost"
+              onPress={() => load(true)}
+            />
           </View>
         ) : null}
-      </ScrollView>
-    </View>
+    </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, paddingBottom: 140 },
-  photo: { width: '100%', height: 220, borderRadius: radius.lg, backgroundColor: colors.surfaceAlt },
-  metaRow: { flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' },
-  observation: { ...type.body, color: colors.text, marginTop: 12, fontStyle: 'italic' },
-  loadingBox: { alignItems: 'center', gap: 10, marginTop: 30 },
-  loadingText: { ...type.bodyMed, color: colors.textMuted, textAlign: 'center' },
-  errorBox: { marginTop: 20 },
+  photoWrap: {
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  photo: { width: '100%', height: 220, backgroundColor: colors.surfaceAlt },
+  metaRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  quoteBox: {
+    backgroundColor: colors.surface,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.accent,
+    padding: 13,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  observation: { ...type.bodyMed, color: colors.textSecondary, fontStyle: 'italic' },
+  audioBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.primary,
+    borderRadius: radius.lg,
+    padding: 14,
+  },
+  playCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primaryBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioTitle: { ...type.title, color: colors.white, fontSize: 15 },
+  audioSub: { ...type.caption, color: colors.onInkMuted },
+  errorBox: { padding: 16, backgroundColor: colors.dangerBg, borderRadius: radius.lg },
   errorText: { ...type.bodyMed, color: colors.danger },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 18, marginTop: 16, borderWidth: 1, borderColor: colors.border },
-  resume: { ...type.body, color: colors.text, marginBottom: 6 },
-  section: { marginTop: 18 },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  sectionTitle: { ...type.h2, color: colors.text, fontSize: 16 },
-  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 7 },
+  resumeLabel: { ...type.overline, color: colors.primary, marginBottom: 6 },
+  resume: { ...type.bodyMed, color: colors.text },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sectionTitle: { ...type.h2, color: colors.text, fontSize: 20 },
+  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   bullet: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent, marginTop: 7 },
   itemText: { ...type.body, color: colors.text, flex: 1 },
-  resourceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border },
-  resourceText: { ...type.bodyMed, color: colors.primary, flex: 1 },
+  resourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 13,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  resourceText: { ...type.bodyMed, color: colors.primary, flex: 1, fontFamily: font.semibold },
 })

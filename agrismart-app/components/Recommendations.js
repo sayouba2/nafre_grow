@@ -1,52 +1,41 @@
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet } from 'react-native'
 import { Feather } from '@expo/vector-icons'
-import Animated, { FadeInLeft } from 'react-native-reanimated'
-import { colors, radius, type, shadow } from '../theme'
-import PressableScale from './ui/PressableScale'
+import { colors, radius, type } from '../theme'
+import Button from './ui/Button'
+import Card from './ui/Card'
 import IconCircle from './ui/IconCircle'
 
-export default function Recommendations({ tips, loading, error, onRefresh }) {
+export default function Recommendations({ tips, source, loading, error, onRefresh }) {
   return (
-    <View style={[styles.box, shadow.card]}>
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <IconCircle name="zap" color={colors.accent} bg={colors.accentLight} size={34} iconSize={16} />
-          <Text style={styles.title}>Conseils IA</Text>
-        </View>
-        <PressableScale onPress={onRefresh} disabled={loading} style={styles.refresh} hitSlop={8}>
-          <Feather name="refresh-cw" size={15} color={colors.primary} />
-        </PressableScale>
+    <Card style={styles.panel}>
+      <View style={styles.heading}>
+        <IconCircle name="zap" color={colors.accent} bg={colors.accentLight} size={36} iconSize={18} />
+        <Text accessibilityRole="header" style={styles.title}>Recommandations agronomiques</Text>
       </View>
-
-      {loading ? (
-        <ActivityIndicator color={colors.primary} style={{ marginVertical: 14 }} />
-      ) : error ? (
-        <Text style={styles.error}>{error}</Text>
-      ) : tips.length === 0 ? (
-        <Text style={styles.empty}>
-          Appuie sur l'icône pour générer des conseils adaptés aux conditions du champ.
-        </Text>
-      ) : (
-        tips.map((tip, i) => (
-          <Animated.View key={i} entering={FadeInLeft.duration(320).delay(i * 90)} style={styles.tipRow}>
-            <View style={styles.bullet} />
-            <Text style={styles.tip}>{tip}</Text>
-          </Animated.View>
-        ))
-      )}
-    </View>
+      {tips.length ? (
+        <View style={styles.list}>
+          {tips.map((tip, index) => (
+            <View key={index} style={styles.tip}>
+              <Feather name="check" size={15} color={colors.primary} />
+              <Text style={styles.text}>{tip}</Text>
+            </View>
+          ))}
+        </View>
+      ) : <Text style={styles.text}>Génère des conseils à partir des mesures du capteur et de ta parcelle.</Text>}
+      {source ? <Text style={styles.source}>{source}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      <Button icon={tips.length ? 'refresh-cw' : 'arrow-right'} title={loading ? 'Préparation des conseils…' : tips.length ? 'Actualiser les conseils' : 'Générer des conseils'} loading={loading} onPress={onRefresh} />
+    </Card>
   )
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 18, margin: 6, borderWidth: 1, borderColor: colors.border },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { ...type.h2, color: colors.text },
-  refresh: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
-  tipRow: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 12, gap: 10 },
-  bullet: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent, marginTop: 7 },
-  tip: { ...type.body, color: colors.text, flex: 1 },
-  empty: { ...type.body, color: colors.textMuted, marginTop: 10 },
-  error: { ...type.bodyMed, color: colors.danger, marginTop: 10 },
+  panel: { gap: 12 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  title: { ...type.title, color: colors.ink, flex: 1 },
+  text: { ...type.body, color: colors.textSecondary, flexShrink: 1 },
+  list: { backgroundColor: colors.surfaceMuted, borderRadius: radius.sm, padding: 10, gap: 8 },
+  tip: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  source: { ...type.caption, color: colors.textMuted },
+  error: { ...type.caption, color: colors.danger },
 })

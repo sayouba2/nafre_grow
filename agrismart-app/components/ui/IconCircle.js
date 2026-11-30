@@ -2,10 +2,9 @@ import { View, StyleSheet } from 'react-native'
 import { Feather } from '@expo/vector-icons'
 import { colors, radius } from '../../theme'
 
-// A rounded-square icon chip — replaces emoji "stickers" with clean iconography.
-export default function IconCircle({ name, color = colors.primary, bg = colors.primaryLight, size = 40, iconSize = 19 }) {
+export default function IconCircle({ name, color = colors.primary, bg = colors.primaryLight, size = 40, iconSize = 18, style }) {
   return (
-    <View style={[styles.box, { width: size, height: size, borderRadius: radius.md, backgroundColor: bg }]}>
+    <View style={[styles.box, { width: size, height: size, borderRadius: Math.min(radius.md, size / 2.4), backgroundColor: bg }, style]}>
       <Feather name={name} size={iconSize} color={color} />
     </View>
   )

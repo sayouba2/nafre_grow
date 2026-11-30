@@ -1,90 +1,63 @@
-// Design tokens — the single source of truth for the app's look.
-
 export const colors = {
-  bg: '#F3F6F2',
+  bg: '#F3F7F3',
   surface: '#FFFFFF',
-  surfaceAlt: '#EAF0E9',
-
-  primary: '#15633E',
-  primaryDark: '#0E472D',
-  primaryLight: '#E2EFE8',
-
-  accent: '#E0922F',
-  accentLight: '#FBEFDC',
-
-  text: '#15241C',
-  textMuted: '#6C7C72',
-  textFaint: '#A6B1AA',
-
-  border: '#E3E8E1',
-
-  success: '#1C9C57',
-  successBg: '#E3F4EA',
-  warning: '#C07C16',
-  warningBg: '#FAF0DA',
-  danger: '#CF4339',
-  dangerBg: '#FBE6E4',
-
+  surfaceAlt: '#E6F2E7',
+  surfaceMuted: '#F6FAF6',
+  ink: '#182C21',
+  inkLight: '#2D5140',
+  onInkMuted: '#D8F2DE',
+  primary: '#246D3B',
+  primaryBright: '#BEEBCD',
+  primaryDark: '#174A29',
+  primaryLight: '#E7F5EA',
+  accent: '#935012',
+  accentLight: '#FFF2D8',
+  water: '#13637A',
+  waterLight: '#E5F3F7',
+  text: '#182C21',
+  textSecondary: '#354F41',
+  textMuted: '#4A6656',
+  textFaint: '#526D5B',
+  border: '#D7E4D9',
+  borderStrong: '#86A48F',
+  success: '#236A3B',
+  successBg: '#E5F5E9',
+  warning: '#83500E',
+  warningBg: '#FFF1D3',
+  danger: '#A52E2B',
+  dangerBg: '#FCECEA',
   white: '#FFFFFF',
-  overlay: 'rgba(11,40,26,0.45)',
 }
 
-// Brand gradient used on headers / hero surfaces
-export const gradients = {
-  brand: ['#1A7048', '#0E472D'],
-  hero: ['#1E7A4F', '#10532F'],
-}
-
-export const radius = { sm: 10, md: 16, lg: 22, xl: 30, pill: 999 }
-
-// 4pt spacing scale
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 }
+export const brandGradient = ['#155133', '#24723F']
+export const radius = { xs: 6, sm: 10, md: 14, lg: 18, xl: 22, xxl: 28, pill: 999 }
 
 export const font = {
-  regular: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semibold: 'Inter_600SemiBold',
-  bold: 'Inter_700Bold',
-  extrabold: 'Inter_800ExtraBold',
+  displayBold: 'PlusJakartaSans_700Bold',
+  regular: 'PlusJakartaSans_400Regular',
+  medium: 'PlusJakartaSans_500Medium',
+  semibold: 'PlusJakartaSans_600SemiBold',
+  bold: 'PlusJakartaSans_700Bold',
+  extra: 'PlusJakartaSans_800ExtraBold',
 }
 
-// Typography presets
 export const type = {
-  display: { fontFamily: font.extrabold, fontSize: 28, letterSpacing: -0.5 },
-  h1: { fontFamily: font.bold, fontSize: 22, letterSpacing: -0.3 },
-  h2: { fontFamily: font.bold, fontSize: 18, letterSpacing: -0.2 },
-  title: { fontFamily: font.semibold, fontSize: 16 },
-  body: { fontFamily: font.regular, fontSize: 15, lineHeight: 21 },
-  bodyMed: { fontFamily: font.medium, fontSize: 15, lineHeight: 21 },
-  label: { fontFamily: font.semibold, fontSize: 13, letterSpacing: 0.2 },
-  caption: { fontFamily: font.medium, fontSize: 12 },
-  overline: { fontFamily: font.semibold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase' },
-  mono: { fontFamily: font.extrabold, fontSize: 36, letterSpacing: -1 },
+  display: { fontFamily: font.extra, fontSize: 30, letterSpacing: -0.9, lineHeight: 38 },
+  h1: { fontFamily: font.extra, fontSize: 25, letterSpacing: -0.65, lineHeight: 32 },
+  h2: { fontFamily: font.extra, fontSize: 19, letterSpacing: -0.42, lineHeight: 26 },
+  title: { fontFamily: font.bold, fontSize: 15, lineHeight: 21 },
+  body: { fontFamily: font.regular, fontSize: 14, lineHeight: 22 },
+  bodyMed: { fontFamily: font.medium, fontSize: 14, lineHeight: 21 },
+  label: { fontFamily: font.bold, fontSize: 13, lineHeight: 19 },
+  caption: { fontFamily: font.medium, fontSize: 12, lineHeight: 17 },
+  overline: { fontFamily: font.extra, fontSize: 10, lineHeight: 16, letterSpacing: 1.25, textTransform: 'uppercase' },
+  metric: { fontFamily: font.extra, fontSize: 29, letterSpacing: -1, lineHeight: 36, fontVariant: ['tabular-nums'] },
 }
 
-export const shadow = {
-  card: {
-    shadowColor: '#0E472D',
-    shadowOpacity: 0.07,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
-  },
-  soft: {
-    shadowColor: '#0E472D',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
-  },
-  hero: {
-    shadowColor: '#0E472D',
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
-  },
-}
-
-// Inter font map for expo-font loading
-export { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold } from '@expo-google-fonts/inter'
+export {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans'

@@ -1,8 +1,7 @@
 module.exports = function (api) {
   api.cache(true)
   return {
+    // Expo SDK 58's babel-preset-expo automatically configures react-native-worklets/plugin
     presets: ['babel-preset-expo'],
-    // Reanimated 4 uses the worklets plugin — it MUST be listed last.
-    plugins: ['react-native-worklets/plugin'],
   }
 }

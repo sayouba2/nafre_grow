@@ -1,66 +1,58 @@
-import { useEffect, useState, useCallback } from 'react'
-import { ScrollView, View, Text, StyleSheet } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { Feather } from '@expo/vector-icons'
-
 import { useApp } from '../context/AppContext'
-import { useFocusReplay } from '../hooks/useFocusReplay'
 import { getCrop } from '../data/crops'
-import { openAnomaliesForStage } from '../db/repo'
-import { colors, type, radius, space } from '../theme'
-import Hero from '../components/ui/Hero'
-import Card from '../components/ui/Card'
+import { colors, radius, type } from '../theme'
+import Screen from '../components/ui/Screen'
+import Button from '../components/ui/Button'
+import ActionPressable from '../components/ui/ActionPressable'
 import StageStepper from '../components/StageStepper'
 
 export default function JourneyScreen({ navigation }) {
-  const { profile, stages, currentStage, refresh } = useApp()
-  const replayKey = useFocusReplay()
+  const { profile, stages, currentStage, openAnomalyCount } = useApp()
   const crop = profile ? getCrop(profile.crop_type) : null
-  const [openCount, setOpenCount] = useState(0)
-
-  const reload = useCallback(async () => {
-    await refresh()
-    if (currentStage) setOpenCount((await openAnomaliesForStage(currentStage.id)).length)
-  }, [refresh, currentStage])
-
-  useEffect(() => {
-    const unsub = navigation.addListener('focus', reload)
-    return unsub
-  }, [navigation, reload])
-
-  const doneCount = stages.filter((s) => s.status === 'done').length
-  const progress = stages.length ? doneCount / stages.length : 0
+  const done = stages.filter((stage) => stage.status === 'done').length
+  const active = currentStage?.status === 'active'
 
   return (
-    <View style={styles.screen} key={replayKey}>
-      <Hero eyebrow="Suivi de croissance" title="Parcours de culture" subtitle={`${crop?.label ?? ''} · ${doneCount}/${stages.length} stades validés`}>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${Math.max(progress * 100, 4)}%` }]} />
+    <Screen title="Cycle de culture" subtitle={crop?.label}>
+      <View style={styles.current}>
+        <Text style={styles.kicker}>{active ? `Stade ${currentStage.order_index + 1} sur ${stages.length}` : 'Cycle terminé'}</Text>
+        {active ? <Text accessibilityRole="header" style={styles.stage}>{currentStage.label}</Text> : null}
+        <View style={styles.progress}>
+          {stages.map((stage) => (
+            <View key={stage.id} style={[styles.segment, stage.status === 'done' && styles.complete, stage.status === 'active' && styles.active]} />
+          ))}
         </View>
-      </Hero>
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {openCount > 0 ? (
-          <View style={styles.warn}>
-            <Feather name="alert-triangle" size={16} color={colors.warning} />
-            <Text style={styles.warnText}>
-              {openCount} anomalie(s) à résoudre sur « {currentStage?.label} » avant de continuer.
-            </Text>
-          </View>
-        ) : null}
-
-        <Card>
-          <StageStepper stages={stages} onPressStage={(s) => navigation.navigate('Inspection', { stageId: s.id })} />
-        </Card>
-      </ScrollView>
-    </View>
+        <Text style={styles.progressText}>{done}/{stages.length} stades validés</Text>
+        {active ? <Button title="Inspecter ce stade" icon="camera" variant="ghost" onPress={() => navigation.navigate('Inspection', { stageId: currentStage.id })} /> : null}
+      </View>
+      {openAnomalyCount > 0 ? (
+        <ActionPressable style={styles.warning} onPress={() => navigation.navigate('Anomalies')} haptic>
+          <Feather name="alert-triangle" size={19} color={colors.warning} />
+          <Text style={styles.warningText}>Traite les anomalies avant de valider ce stade.</Text>
+          <Feather name="arrow-right" size={19} color={colors.warning} />
+        </ActionPressable>
+      ) : null}
+      <Button title="Suivi sanitaire" icon="activity" variant="secondary" onPress={() => navigation.navigate('Anomalies')} />
+      <View>
+        <Text accessibilityRole="header" style={styles.section}>Calendrier des stades</Text>
+        <StageStepper stages={stages} stageDefs={crop?.stages} />
+      </View>
+    </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.md, paddingBottom: 110 },
-  progressTrack: { height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.22)', marginTop: 16, overflow: 'hidden' },
-  progressFill: { height: 7, borderRadius: 4, backgroundColor: colors.white },
-  warn: { flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: colors.warningBg, borderRadius: radius.md, padding: 13, marginBottom: 12 },
-  warnText: { ...type.caption, color: colors.warning, flex: 1 },
+  current: { padding: 16, backgroundColor: colors.primary, borderRadius: radius.lg, gap: 12 },
+  kicker: { ...type.overline, color: colors.primaryBright },
+  stage: { ...type.h1, color: colors.white },
+  progress: { flexDirection: 'row', gap: 5 },
+  segment: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)' },
+  complete: { backgroundColor: colors.white },
+  active: { backgroundColor: colors.primaryBright },
+  progressText: { ...type.caption, color: colors.onInkMuted, marginBottom: 4 },
+  warning: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: radius.sm, backgroundColor: colors.warningBg },
+  warningText: { flex: 1, ...type.bodyMed, color: colors.warning },
+  section: { ...type.h2, color: colors.ink, marginBottom: 10 },
 })

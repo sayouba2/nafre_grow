@@ -5,7 +5,10 @@ let dbPromise = null
 // Open the database once and reuse the same connection.
 export function getDb() {
   if (!dbPromise) {
-    dbPromise = SQLite.openDatabaseAsync('agrismart.db')
+    dbPromise = SQLite.openDatabaseAsync('agrismart.db').catch((error) => {
+      dbPromise = null
+      throw error
+    })
   }
   return dbPromise
 }

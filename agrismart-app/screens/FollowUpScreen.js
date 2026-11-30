@@ -1,32 +1,36 @@
 import { useEffect, useState, useCallback } from 'react'
-import { ScrollView, View, Text, StyleSheet, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native'
 import { Feather } from '@expo/vector-icons'
 
 import { useApp } from '../context/AppContext'
-import { useFocusReplay } from '../hooks/useFocusReplay'
 import { getCrop } from '../data/crops'
 import { getAllAnomalies, resolveAnomaly, setAnomalyMonitoring } from '../db/repo'
 import { analyzeInspection } from '../api/sensors'
 import { isResolved } from '../logic/stageMachine'
 import { pickPlantImage } from '../logic/capture'
-import { Alert } from 'react-native'
-import { colors, type, radius, space } from '../theme'
-import Hero from '../components/ui/Hero'
-import SectionHeader from '../components/ui/SectionHeader'
+import { hapticSuccess } from '../utils/haptics'
+import { colors, type, radius } from '../theme'
+import Screen from '../components/ui/Screen'
+import ActionPressable from '../components/ui/ActionPressable'
 import AnomalyCard from '../components/AnomalyCard'
 
 export default function FollowUpScreen({ navigation }) {
-  const { profile, currentStage } = useApp()
-  const replayKey = useFocusReplay()
+  const { profile, currentStage, refreshAnomaliesCount } = useApp()
   const crop = profile ? getCrop(profile.crop_type) : null
   const [anomalies, setAnomalies] = useState([])
   const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState('open')
+  const [result, setResult] = useState(null)
 
   const reload = useCallback(async () => {
-    if (currentStage) setAnomalies(await getAllAnomalies(currentStage.id))
-  }, [currentStage])
+    if (currentStage) {
+      setAnomalies(await getAllAnomalies(currentStage.id))
+      await refreshAnomaliesCount(currentStage)
+    } else {
+      setAnomalies([])
+    }
+  }, [currentStage, refreshAnomaliesCount])
 
-  // Reload when the screen mounts/stage changes AND every time the tab gains focus
   useEffect(() => {
     reload()
     const unsub = navigation?.addListener('focus', reload)
@@ -34,10 +38,11 @@ export default function FollowUpScreen({ navigation }) {
   }, [reload, navigation])
 
   const handleResolve = async (anomaly) => {
-    const asset = await pickPlantImage()
-    if (!asset?.base64) return
-    setBusy(true)
+    setResult(null)
     try {
+      const asset = await pickPlantImage()
+      if (!asset?.base64) return
+      setBusy(true)
       const v = await analyzeInspection({
         mode: 'resolution',
         imageBase64: asset.base64,
@@ -48,15 +53,15 @@ export default function FollowUpScreen({ navigation }) {
       })
       if (isResolved(v)) {
         await resolveAnomaly(anomaly.id, asset.uri)
-        Alert.alert('Anomalie résolue', v.note || "L'IA confirme que le problème est résolu.")
+        hapticSuccess()
+        setResult({ text: v.note || 'L’analyse confirme que l’anomalie est résolue.' })
       } else {
-        // Not resolved yet → mark as under monitoring
         await setAnomalyMonitoring(anomaly.id)
-        Alert.alert('Pas encore résolue', v.note || "L'IA estime que l'anomalie est toujours présente. Continue le traitement et réessaie.")
+        setResult({ text: v.note || 'L’anomalie est toujours présente. Continue le traitement et réessaie.' })
       }
       await reload()
-    } catch (e) {
-      Alert.alert('Vérification impossible', "L'analyse n'a pas pu aboutir. Vérifie la connexion au serveur et réessaie avec une photo nette du plant.")
+    } catch {
+      setResult({ error: true, text: 'La vérification a échoué. Vérifie la connexion et réessaie avec une photo nette.' })
     } finally {
       setBusy(false)
     }
@@ -64,53 +69,73 @@ export default function FollowUpScreen({ navigation }) {
 
   const open = anomalies.filter((a) => a.status !== 'resolved')
   const resolved = anomalies.filter((a) => a.status === 'resolved')
+  const showingOpen = filter === 'open'
+  const visible = showingOpen ? open : resolved
 
   return (
-    <View style={styles.screen} key={replayKey}>
-      <Hero eyebrow="Suivi sanitaire" title="Anomalies" subtitle={`Stade en cours · ${currentStage?.label ?? '—'}`} />
+    <Screen title="Santé des plants" onBack={() => navigation.goBack()} eyebrow={crop?.label} subtitle={currentStage ? `Stade suivi · ${currentStage.label}` : 'Cycle de culture terminé'}>
+      <View style={styles.filters}>
+        {[
+          { key: 'open', label: 'À traiter', count: open.length },
+          { key: 'resolved', label: 'Résolues', count: resolved.length },
+        ].map(({ key, label, count }) => (
+          <ActionPressable
+            key={key}
+            accessibilityState={{ selected: filter === key }}
+            onPress={() => setFilter(key)}
+            style={[styles.filter, filter === key && styles.selected]}
+            haptic
+          >
+            <Text style={[styles.count, filter === key && styles.onSelected]}>{count}</Text>
+            <Text style={[styles.filterLabel, filter === key && styles.onSelected]}>{label}</Text>
+          </ActionPressable>
+        ))}
+      </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {busy ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} /> : null}
+      {busy ? (
+        <View style={styles.busy} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.emptyText}>Analyse de la photo de confirmation…</Text>
+        </View>
+      ) : null}
 
-        <SectionHeader title={`À résoudre · ${open.length}`} />
-        {open.length === 0 ? (
-          <View style={styles.empty}>
-            <Feather name="check-circle" size={18} color={colors.success} />
-            <Text style={styles.emptyText}>Aucune anomalie active. Tu peux valider le stade.</Text>
-          </View>
-        ) : (
-          open.map((a, i) => (
+      {result ? <Text accessibilityLiveRegion="polite" style={[styles.emptyText, result.error && { color: colors.danger }]}>{result.text}</Text> : null}
+
+      {visible.length ? (
+        <View style={{ gap: 10 }}>
+          {visible.map((anomaly) => (
             <AnomalyCard
-              key={a.id}
-              anomaly={a}
-              onResolve={handleResolve}
-              onPress={() => navigation.navigate('AnomalyDetail', { anomalyId: a.id })}
-              index={i}
+              key={anomaly.id}
+              anomaly={anomaly}
+              onResolve={showingOpen ? handleResolve : undefined}
+              resolving={busy}
+              onPress={() => navigation.navigate('AnomalyDetail', { anomalyId: anomaly.id })}
             />
-          ))
-        )}
-
-        {resolved.length > 0 ? (
-          <>
-            <SectionHeader title={`Résolues · ${resolved.length}`} />
-            {resolved.map((a, i) => (
-              <AnomalyCard
-                key={a.id}
-                anomaly={a}
-                onPress={() => navigation.navigate('AnomalyDetail', { anomalyId: a.id })}
-                index={i}
-              />
-            ))}
-          </>
-        ) : null}
-      </ScrollView>
-    </View>
+          ))}
+        </View>
+      ) : (
+        <View style={styles.empty}>
+          <View style={styles.emptyIcon}>
+            <Feather name={showingOpen ? 'check-circle' : 'archive'} size={28} color={colors.ink} />
+          </View>
+          <Text accessibilityRole="header" style={styles.emptyTitle}>{showingOpen ? 'Aucune anomalie à traiter' : 'Aucune anomalie résolue'}</Text>
+          <Text style={styles.emptyText}>{showingOpen ? 'Les anomalies détectées lors des inspections apparaîtront ici.' : 'Les anomalies confirmées comme résolues apparaîtront ici.'}</Text>
+        </View>
+      )}
+    </Screen>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, paddingBottom: 110 },
-  empty: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.successBg, padding: 15, borderRadius: radius.md },
-  emptyText: { ...type.bodyMed, color: colors.success, flex: 1 },
+  filters: { flexDirection: 'row', gap: 10 },
+  filter: { flex: 1, backgroundColor: colors.surface, padding: 16, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, gap: 2 },
+  selected: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+  count: { ...type.metric, color: colors.ink },
+  filterLabel: { ...type.label, color: colors.textMuted },
+  onSelected: { color: colors.primaryDark },
+  busy: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.primaryLight, padding: 14, borderRadius: radius.sm },
+  empty: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface, padding: 25, alignItems: 'center', gap: 10 },
+  emptyIcon: { width: 54, height: 54, borderRadius: radius.md, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  emptyTitle: { ...type.h2, color: colors.ink },
+  emptyText: { ...type.body, color: colors.textSecondary, flexShrink: 1, textAlign: 'center' },
 })
