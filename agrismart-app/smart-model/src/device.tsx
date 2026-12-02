@@ -1,13 +1,22 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { loadDevice, storeDevice, type DeviceMode, type SavedDevice, type SensorData } from './device-storage'
+import { hasHost, requestHost } from './host-bridge'
+
+// Two sources of readings:
+// - "simulated": the default when the app starts. Values drift a little at each
+//   reading, like a real field, so the screens can be shown without hardware.
+// - "sensor": after "Connecter le capteur" succeeds, readings come from the
+//   AgriSmart server (/api/sensors), which reads the ESP32.
+
+export type DeviceSource = 'simulated' | 'sensor'
+type Reading = Pick<SensorData, 'moisture' | 'temperature'>
+
+const POLL_INTERVAL = 3000
 
 function rand(min: number, max: number, digits = 1) {
   return Number((Math.random() * (max - min) + min).toFixed(digits))
 }
 
-// Simulated sensor. Moisture and temperature drift a little from the previous
-// reading, like a real field, instead of jumping to a new random value each time.
-// They are pulled gently back toward a typical value and kept within bounds.
 const drift = {
   moisture: { start: [20, 45], step: 1.2, center: 30, bounds: [8, 65] },
   temperature: { start: [22, 34], step: 0.4, center: 28, bounds: [10, 42] },
@@ -20,20 +29,48 @@ function next(previous: number | undefined, settings: (typeof drift)[keyof typeo
   return Number(Math.min(settings.bounds[1], Math.max(settings.bounds[0], value)).toFixed(1))
 }
 
-function measure(mode: DeviceMode, previous?: SensorData): SavedDevice {
-  const sensors: SensorData = {
-    N: rand(120, 280, 0), P: rand(40, 120, 0), K: rand(80, 200, 0),
-    moisture: next(previous?.moisture, drift.moisture), EC: rand(0.8, 2.4, 2),
-    temperature: next(previous?.temperature, drift.temperature),
+function simulate(previous?: SensorData): Reading {
+  return { moisture: next(previous?.moisture, drift.moisture), temperature: next(previous?.temperature, drift.temperature) }
+}
+
+class SensorProblem extends Error {}
+
+async function readSensor(): Promise<Reading> {
+  if (!hasHost()) throw new SensorProblem('Le capteur n’est accessible que depuis l’application.')
+  let reply
+  try {
+    reply = await requestHost('read-sensors', null, 8000)
+  } catch {
+    throw new SensorProblem('Serveur AgriSmart injoignable. Vérifie qu’il est démarré et que le téléphone est sur le même Wi-Fi.')
   }
+  const { temperature, humidity, connected } = reply ?? {}
+  if (!connected || !Number.isFinite(temperature) || !Number.isFinite(humidity)) {
+    throw new SensorProblem('Le serveur ne reçoit pas de mesures du capteur. Vérifie que le capteur est allumé et connecté au Wi-Fi.')
+  }
+  return { temperature: temperature as number, moisture: humidity as number }
+}
+
+function withReading(mode: DeviceMode, previous: SensorData | undefined, reading: Reading): SavedDevice {
+  // N, P, K and EC have no sensor yet: they are kept at 0 and hidden on screen.
+  const sensors: SensorData = { N: 0, P: 0, K: 0, EC: 0, ...previous, ...reading }
   return { mode, sensors, updatedAt: Date.now() }
 }
 
+// The app always starts on simulated values; only the run mode is remembered.
+function startDevice(): SavedDevice {
+  return withReading(loadDevice()?.mode ?? 'running', undefined, simulate())
+}
+
 type DeviceContextValue = {
-  device: SavedDevice | null
+  device: SavedDevice
+  source: DeviceSource
+  // Time of the first reading from the current source: older readings are from the other one.
+  sourceSince: number
   connecting: boolean
   saving: boolean
   error: boolean
+  // Why the last sensor attempt or reading failed, or null.
+  problem: string | null
   connect(): void
   setMode(mode: DeviceMode): void
   refresh(): void
@@ -47,25 +84,42 @@ export function useDevice() {
 }
 
 export function DeviceProvider({ children }: { children: ReactNode }) {
-  const [device, setDevice] = useState(loadDevice)
+  const [device, setDevice] = useState(startDevice)
+  const [source, setSource] = useState<DeviceSource>('simulated')
+  const [sourceSince, setSourceSince] = useState(0)
   const [connecting, setConnecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
-  const connectTimer = useRef<number | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
   const pendingSave = useRef(false)
 
-  useEffect(() => () => {
-    if (connectTimer.current !== null) window.clearTimeout(connectTimer.current)
-  }, [])
+  function report(failure: unknown) {
+    setProblem(failure instanceof SensorProblem ? failure.message : 'Lecture du capteur impossible.')
+  }
 
-  const mode = device?.mode
+  // While running, take a reading every few seconds from the current source.
+  const mode = device.mode
   useEffect(() => {
     if (mode !== 'running') return
-    const timer = window.setInterval(() => {
-      if (!pendingSave.current) setDevice((current) => measure('running', current?.sensors))
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [mode])
+    let active = true
+    const tick = () => {
+      if (pendingSave.current) return
+      if (source === 'simulated') {
+        setDevice((current) => withReading(current.mode, current.sensors, simulate(current.sensors)))
+        return
+      }
+      readSensor().then(
+        (reading) => {
+          if (!active || pendingSave.current) return
+          setProblem(null)
+          setDevice((current) => withReading(current.mode, current.sensors, reading))
+        },
+        (failure) => { if (active) report(failure) },
+      )
+    }
+    const timer = window.setInterval(tick, POLL_INTERVAL)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [mode, source])
 
   async function save(next: SavedDevice) {
     if (pendingSave.current) return
@@ -83,25 +137,40 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function connect() {
-    if (device || connectTimer.current !== null) return
-    setError(false)
+  // Try the real sensor. On success, switch to it; otherwise stay on simulated values.
+  async function connect() {
+    if (source === 'sensor' || connecting) return
+    setProblem(null)
     setConnecting(true)
-    connectTimer.current = window.setTimeout(async () => {
-      try { await save(measure('running')) } finally {
-        connectTimer.current = null
-        setConnecting(false)
-      }
-    }, 2000)
+    try {
+      const first = withReading('running', device.sensors, await readSensor())
+      await save(first)
+      setSourceSince(first.updatedAt)
+      setSource('sensor')
+    } catch (failure) {
+      report(failure)
+    } finally {
+      setConnecting(false)
+    }
   }
 
   function setMode(next: DeviceMode) {
-    if (device && device.mode !== next) void save({ ...device, mode: next })
+    if (device.mode !== next) void save({ ...device, mode: next })
   }
 
-  function refresh() {
-    if (device) void save(measure(device.mode, device.sensors))
+  async function refresh() {
+    if (source === 'simulated') {
+      void save(withReading(device.mode, device.sensors, simulate(device.sensors)))
+      return
+    }
+    try {
+      const reading = await readSensor()
+      setProblem(null)
+      await save(withReading(device.mode, device.sensors, reading))
+    } catch (failure) {
+      report(failure)
+    }
   }
 
-  return <DeviceContext.Provider value={{ device, connecting, saving, error, connect, setMode, refresh }}>{children}</DeviceContext.Provider>
+  return <DeviceContext.Provider value={{ device, source, sourceSince, connecting, saving, error, problem, connect, setMode, refresh }}>{children}</DeviceContext.Provider>
 }

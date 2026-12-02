@@ -6,6 +6,8 @@ const replyChannel = 'agrismart:reply'
 
 export type PhotoSource = 'camera' | 'library'
 export type VoiceReportRequest = { language: string; clips: string[] }
+// What the AgriSmart server returns from /api/sensors (humidity = soil moisture).
+export type SensorReply = { temperature: number | null; humidity: number | null; connected: boolean }
 export type PlantRequest = { imageBase64: string; cropType?: string; soil?: string }
 export type PlantReport = {
   sante?: string
@@ -23,6 +25,7 @@ type Actions = {
   'save-settings': { input: string; output: void }
   'play-report': { input: VoiceReportRequest; output: boolean }
   'stop-report': { input: null; output: void }
+  'read-sensors': { input: null; output: SensorReply }
 }
 
 type Action = keyof Actions
@@ -62,7 +65,8 @@ export function readHostRequest(message: unknown): HostRequest | null {
       if (!Array.isArray(value.clips) || value.clips.length > 10 || !value.clips.every((clip) => (reportClips as readonly string[]).includes(clip))) return null
       return request as HostRequest
     }
-    case 'stop-report': return request as HostRequest
+    case 'stop-report':
+    case 'read-sensors': return request as HostRequest
     default: return null
   }
 }

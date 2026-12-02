@@ -237,16 +237,65 @@ function simulateReading() {
   maybeSendSmsAlert()
 }
 
-// Fetch data from ESP32 every 2 seconds
+// Read the ESP32 reply. If it is not valid JSON, remove a stray `,` and/or `"`
+// just before the closing `}` (e.g. {"temperature":19.4,"humidite":51.7,"})
+// and try again. A valid reply is never modified.
+function parseSensorReply(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    try {
+      return JSON.parse(text.trim().replace(/,?\s*"?\s*}$/, '}'))
+    } catch {
+      throw new Error(`réponse illisible du capteur : ${text.slice(0, 200)}`)
+    }
+  }
+}
+
+// Fetch data from ESP32 every 2 seconds.
+// The ESP32 answers one request at a time and can take a few seconds, so:
+// - a new request is only sent once the previous one has finished,
+// - each request may take up to ESP32_TIMEOUT_MS,
+// - the sensor only counts as disconnected after ESP32_STALE_MS without a good reading.
+const ESP32_TIMEOUT_MS = 8000
+const ESP32_STALE_MS = 20000
+let esp32Busy = false
+let lastGoodReading = 0
+
+function esp32Failed(label, message) {
+  console.error(`${label}:`, message)
+  if (Date.now() - lastGoodReading > ESP32_STALE_MS) latestData.connected = false
+}
+
 async function fetchFromESP32() {
   if (config.SIMULATE) {
     simulateReading()
     return
   }
+  if (esp32Busy) return
+  esp32Busy = true
   try {
-    const response = await fetch(config.ESP32_URL, { timeout: 1500 })
-    const data = await response.json()
+    let text
+    try {
+      const response = await fetch(config.ESP32_URL, { timeout: ESP32_TIMEOUT_MS })
+      text = await response.text()
+    } catch (error) {
+      esp32Failed('ESP32 unreachable', error.message)
+      return
+    }
+    let data
+    try {
+      data = parseSensorReply(text)
+      if (!Number.isFinite(data.temperature) || !Number.isFinite(data.humidite)) {
+        throw new Error(`valeurs manquantes dans la réponse du capteur : ${text.slice(0, 200)}`)
+      }
+    } catch (error) {
+      // The ESP32 answered, but its reply could not be used.
+      esp32Failed('ESP32 reply unusable', error.message)
+      return
+    }
 
+    lastGoodReading = Date.now()
     latestData = {
       temperature: data.temperature,
       humidity: data.humidite,
@@ -255,10 +304,8 @@ async function fetchFromESP32() {
     }
     recordHistory()
     maybeSendSmsAlert()
-  } catch (error) {
-    // ESP32 unreachable — mark as disconnected but keep last known values
-    latestData.connected = false
-    console.error('ESP32 unreachable:', error.message)
+  } finally {
+    esp32Busy = false
   }
 }
 

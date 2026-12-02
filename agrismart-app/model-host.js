@@ -1,4 +1,4 @@
-import { analyzeInspection } from './api/sensors'
+import { analyzeInspection, fetchSensors } from './api/sensors'
 import { plotStorageKey, parsePlots } from './smart-model/src/plot-storage'
 import { deviceStorageKey, parseDevice } from './smart-model/src/device-storage'
 import { settingsStorageKey, parseSettings } from './smart-model/src/settings-storage'
@@ -26,6 +26,10 @@ export async function handleModelRequest(request, storage, pickPhoto) {
     case 'stop-report':
       stopReport()
       break
+    case 'read-sensors': {
+      const { temperature, humidity, connected } = await fetchSensors()
+      return { temperature, humidity, connected: connected === true }
+    }
     case 'pick-photo': {
       if (!pickPhoto) throw new Error('Utilise le sélecteur de photos')
       const photo = await pickPhoto(request.value)

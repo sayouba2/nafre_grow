@@ -582,12 +582,14 @@ function FarmerRegScreen({ onNav }: { onNav: (s: Screen) => void }) {
 // ─── Screen 5: Home Dashboard ─────────────────────────────────────────────────
 
 function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
-  const { device, connecting: isConnecting, saving, error: deviceError, connect, setMode: setDeviceState, refresh: refreshSensor } = useDevice();
+  const { device, source, connecting: isConnecting, saving, error: deviceError, problem: sensorProblem, connect, setMode: setDeviceState, refresh: refreshSensor } = useDevice();
+  // "Connected" means real sensor readings; before that the values are simulated.
+  const isConnected = source === "sensor";
+  const isOffline = isConnected && !!sensorProblem;
   const [syncing, setSyncing] = useState(false);
   const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
   const { field, setField, fieldNames } = useContext(FieldContext);
   const status = useFieldStatus();
-  const isConnected = !!device;
   const deviceState = device?.mode;
   const sensors = device?.sensors ?? { N: 0, P: 0, K: 0, moisture: 0, EC: 0, temperature: 0 };
   const lastUpdated = device ? new Date(device.updatedAt) : null;
@@ -604,7 +606,7 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
   ];
 
   const alertTitles: Record<Variable, string> = { moisture: "Alerte d’humidité", temperature: "Alerte de température" };
-  const alerts = isConnected && status.levels
+  const alerts = status.levels
     ? (["moisture", "temperature"] as const).flatMap((variable) => {
         const level = status.levels![variable];
         return level === "good" ? [] : [{ variable, title: alertTitles[variable], message: levelMessages[variable][level] }];
@@ -664,7 +666,7 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
             </div>
           </Card>
         )}
-        {isConnected && !status.supported && (
+        {!status.supported && (
           <Card className="p-3 bg-muted/40">
             <p className="text-[14px] text-muted-foreground">Les seuils ne sont pas encore définis pour cette culture. Les mesures s’affichent sans évaluation.</p>
           </Card>
@@ -684,8 +686,8 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
                   <span className="font-bold text-green-600">78%</span>
                 </div>
               )}
-              <span className={`text-[14px] font-bold px-2.5 py-1 rounded-full ${isConnected ? "bg-emerald-100 text-emerald-700" : isConnecting ? "bg-amber-100 text-amber-700" : "bg-red-50 text-red-600"}`}>
-                {isConnected ? "Connecté" : isConnecting ? "Connexion…" : "Déconnecté"}
+              <span className={`text-[14px] font-bold px-2.5 py-1 rounded-full ${isOffline ? "bg-amber-100 text-amber-700" : isConnected ? "bg-emerald-100 text-emerald-700" : isConnecting ? "bg-amber-100 text-amber-700" : "bg-sky-100 text-sky-700"}`}>
+                {isOffline ? "Hors ligne" : isConnected ? "Connecté" : isConnecting ? "Connexion…" : "Simulation"}
               </span>
             </div>
           </div>
@@ -703,8 +705,11 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
             </div>
           )}
           {deviceError && <p role="alert" className="mb-2 text-xs text-destructive">Impossible d’enregistrer l’état du capteur. Réessaie.</p>}
-          {isConnected && (
-            <div className="flex flex-col gap-2.5">
+          {sensorProblem && !isConnecting && (
+            <p role="alert" className="mt-2 mb-2 text-xs text-amber-700">{sensorProblem}{isConnected ? " Les dernières mesures reçues restent affichées." : " Les valeurs affichées restent simulées."}</p>
+          )}
+          {(
+            <div className="flex flex-col gap-2.5 mt-3">
               <div className="grid grid-cols-3 min-[380px]:grid-cols-5 gap-1.5">
                 {[
                   { label: "Lancer", icon: <Play size={14} />, action: () => setDeviceState("running"), active: deviceState === "running" },
@@ -728,13 +733,13 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
           )}
         </Card>
 
-        {/* Live Sensors */}
-        {isConnected && (
+        {/* Live Sensors (simulated until the sensor is connected) */}
+        {(
           <>
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-sm font-extrabold text-foreground">Mesures en direct</h2>
+              <h2 className="text-sm font-extrabold text-foreground">{isConnected ? "Mesures en direct" : "Mesures simulées"}</h2>
               <div className="flex items-center gap-1 text-[14px] text-muted-foreground">
-                {deviceState === "running" && <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />}
+                {deviceState === "running" && !isOffline && <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />}
                 <span>{lastUpdated?.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
               </div>
             </div>
@@ -792,15 +797,6 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
           </>
         )}
 
-        {!isConnected && (
-          <Card className="p-8 flex flex-col items-center text-center gap-3">
-            <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
-              <Bluetooth size={28} className="text-muted-foreground" />
-            </div>
-            <p className="text-sm font-bold text-foreground">Aucun capteur connecté</p>
-            <p className="text-xs text-muted-foreground">Connecte ton capteur AgriSmart pour consulter les mesures du sol en direct.</p>
-          </Card>
-        )}
       </div>
 
       <VoiceFAB />
