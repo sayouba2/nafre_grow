@@ -2,6 +2,11 @@ import { useState, useEffect, useRef, useId, createContext, useContext, type CSS
 import headerColors from "../header-colors.json";
 import { loadPlots, storePlots, type Plot } from "../plot-storage";
 import { DeviceProvider, useDevice } from "../device";
+import { FieldStatusProvider, useFieldStatus } from "../field-status-provider";
+import { levelLabels, levelMessages, supportedCrops, type Level, type Variable } from "../field-status";
+import { useVoiceReport } from "../voice-report";
+import { loadSettings, storeSettings, type Settings as AppSettings } from "../settings-storage";
+import voiceLanguages from "../config/voice-languages.json";
 import { hasHost, nativeBridge, requestHost, type PhotoSource, type PlantRequest, type PlantReport } from "../host-bridge";
 import { photoJpeg } from "../web-photo";
 import {
@@ -41,7 +46,7 @@ import {
   AlertTriangle,
   TrendingUp,
   X,
-  Mic,
+  Volume2,
   Calendar,
   ShoppingBag,
   Beaker,
@@ -85,6 +90,8 @@ type Screen =
 
 type NavTab = "home" | "recommendations" | "planner" | "profile";
 const sampleFieldNames = ["Parcelle Nord", "Parcelle Sud", "Parcelle Est"];
+// Demo fields need a crop too, so their badges, alert and voice report work.
+const sampleFieldCrops: Record<string, string> = { "Parcelle Nord": "Maïs", "Parcelle Sud": "Sorgho", "Parcelle Est": "Tomate" };
 const FieldContext = createContext<{
   plots: Plot[];
   fieldNames: string[];
@@ -166,17 +173,25 @@ function SelectField({ label, value, onChange, options, placeholder, required, e
   );
 }
 
-function SensorCard({ label, value, unit, icon, ok, color, bg }: {
+const levelBadgeStyles: Record<Level, string> = {
+  low: "bg-amber-100 text-amber-700",
+  good: "bg-emerald-100 text-emerald-700",
+  high: "bg-red-100 text-red-700",
+};
+
+function SensorCard({ label, value, unit, icon, level, color, bg }: {
   label: string; value: number; unit: string; icon: React.ReactNode;
-  ok: boolean; color: string; bg: string;
+  level: Level | null; color: string; bg: string;
 }) {
   return (
-    <Card className={`p-3 ${ok ? "border-emerald-100" : "border-amber-100"}`}>
+    <Card className={`p-3 ${level === "good" ? "border-emerald-100" : level === "high" ? "border-red-100" : level === "low" ? "border-amber-100" : ""}`}>
       <div className="flex items-center justify-between mb-2">
         <div className={`w-8 h-8 rounded-lg ${bg} flex items-center justify-center ${color}`}>{icon}</div>
-        <span className={`text-[14px] font-bold px-1.5 py-0.5 rounded-full ${ok ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-          {ok ? "Bon" : "Faible"}
-        </span>
+        {level && (
+          <span className={`text-[14px] font-bold px-1.5 py-0.5 rounded-full ${levelBadgeStyles[level]}`}>
+            {levelLabels[level]}
+          </span>
+        )}
       </div>
       <div className="flex items-baseline gap-1">
         <span className="text-2xl font-extrabold text-foreground">{value.toLocaleString("fr-FR")}</span>
@@ -187,19 +202,36 @@ function SensorCard({ label, value, unit, icon, ok, color, bg }: {
   );
 }
 
-function VoiceFAB({ onPress }: { onPress?: () => void }) {
-  const [active, setActive] = useState(false);
+// Speaker button: reads the field report aloud. Tap while playing stops it;
+// tap again starts the report from the beginning.
+function VoiceFAB() {
+  const { playing, toggle } = useVoiceReport();
+  const [notice, setNotice] = useState<string | null>(null);
+  const active = playing;
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   return (
+    <>
+    {notice && (
+      <p role="status" className="fixed bottom-36 right-4 left-4 z-40 rounded-xl bg-foreground/90 text-white text-xs font-semibold px-3 py-2 text-center shadow-lg">{notice}</p>
+    )}
     <button
-      onClick={() => { setActive(!active); onPress?.(); }}
+      onClick={() => { const problem = toggle(); if (problem) setNotice(problem); }}
       aria-label="Assistant vocal"
+      aria-pressed={active}
       className={`fixed bottom-20 right-4 z-40 w-14 h-14 rounded-full shadow-xl flex items-center justify-center transition-all active:scale-90 ${
         active ? "bg-green-700 scale-110" : "bg-primary"
       }`}
     >
-      <Mic size={22} className="text-white" />
+      <Volume2 size={22} className="text-white" />
       {active && <span className="absolute inset-0 rounded-full bg-primary/40 animate-ping" />}
     </button>
+    </>
   );
 }
 
@@ -273,7 +305,8 @@ function StepBar({ step, total }: { step: number; total: number }) {
   );
 }
 
-const plotCrops = ["Blé", "Riz", "Maïs", "Mil", "Sorgho", "Soja", "Coton", "Canne à sucre", "Tomate", "Oignon", "Pomme de terre", "Piment", "Arachide", "Autre culture"];
+// Only the crops with thresholds in config/crop-thresholds.json can be chosen for now.
+const plotCrops = supportedCrops;
 const plotSoils = ["Limoneux", "Sableux", "Argileux", "À dominante limoneuse", "Tourbeux", "Calcaire", "Sol noir argileux", "Latérite rouge", "Autre sol"];
 const plotSteps = ["Identification", "Culture et sol", "Récapitulatif"];
 
@@ -416,7 +449,7 @@ function LoginScreen({ onNav }: { onNav: (s: Screen) => void }) {
         <p className="text-sm text-muted-foreground mb-4 sm:mb-6 mt-1">Connecte-toi pour suivre ton exploitation</p>
 
         <div className="flex flex-col gap-3 sm:gap-4">
-          <InputField label="Numéro de téléphone" type="tel" value={phone} onChange={setPhone} placeholder="+91 98765 43210" />
+          <InputField label="Numéro de téléphone" type="tel" value={phone} onChange={setPhone} placeholder="+226 06 12 34 56" />
           <InputField label="Mot de passe" type={showPw ? "text" : "password"} value={pw} onChange={setPw} placeholder="Ton mot de passe"
             rightEl={<button onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Masquer le mot de passe" : "Afficher le mot de passe"} className="text-muted-foreground">{showPw ? <EyeOff size={18} /> : <Eye size={18} />}</button>} />
         </div>
@@ -450,7 +483,7 @@ function SignupPhoneScreen({ onNav }: { onNav: (s: Screen) => void }) {
           <h2 className="text-lg font-extrabold text-foreground">Saisis ton numéro</h2>
           <p className="text-sm text-muted-foreground">Un code à 6 chiffres te sera envoyé pour vérifier ton numéro.</p>
         </div>
-        <InputField label="Numéro de téléphone" type="tel" value={phone} onChange={setPhone} placeholder="+91 98765 43210" />
+        <InputField label="Numéro de téléphone" type="tel" value={phone} onChange={setPhone} placeholder="+226 06 12 34 56" />
         <PrimaryButton disabled={phone.length < 10} onClick={() => onNav("signup-otp")}>Envoyer le code</PrimaryButton>
       </div>
     </div>
@@ -480,7 +513,7 @@ function SignupOTPScreen({ onNav }: { onNav: (s: Screen) => void }) {
         <div className="flex flex-col items-center text-center gap-2">
           <div className="w-16 h-16 rounded-full bg-secondary flex items-center justify-center"><CheckCircle2 size={32} className="text-primary" /></div>
           <h2 className="text-lg font-extrabold text-foreground">Code envoyé !</h2>
-          <p className="text-sm text-muted-foreground">Code à 6 chiffres envoyé au <span className="font-bold text-foreground">+91 98765 43210</span></p>
+          <p className="text-sm text-muted-foreground">Code à 6 chiffres envoyé au <span className="font-bold text-foreground">+226 06 12 34 56</span></p>
         </div>
         <div className="flex gap-2.5 justify-center">
           {otp.map((digit, i) => (
@@ -505,7 +538,7 @@ function FarmerRegScreen({ onNav }: { onNav: (s: Screen) => void }) {
     fullName: "", mobile: "9876543210", email: "",
     village: "", district: "", state: "",
     farmName: "", fieldName: "", area: "",
-    soilType: "Limoneux", crop: "Blé",
+    soilType: "Limoneux", crop: "Maïs",
   });
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
 
@@ -517,7 +550,7 @@ function FarmerRegScreen({ onNav }: { onNav: (s: Screen) => void }) {
         <Card className="p-4">
           <p className="text-[14px] font-extrabold text-primary uppercase tracking-widest mb-3">Informations personnelles</p>
           <div className="flex flex-col gap-3">
-            <InputField label="Nom complet" value={f.fullName} onChange={set("fullName")} placeholder="Ramesh Kumar" />
+            <InputField label="Nom complet" value={f.fullName} onChange={set("fullName")} placeholder="Nignan Abdoul Rafic" />
             <InputField label="Numéro de téléphone" value={f.mobile} readOnly />
             <InputField label="Adresse e-mail" type="email" value={f.email} onChange={set("email")} placeholder="agriculteur@example.com" />
           </div>
@@ -537,7 +570,7 @@ function FarmerRegScreen({ onNav }: { onNav: (s: Screen) => void }) {
             <InputField label="Nom de la parcelle" value={f.fieldName} onChange={set("fieldName")} placeholder="Parcelle Nord" />
             <InputField label="Superficie de la parcelle (acres)" type="number" value={f.area} onChange={set("area")} placeholder="2.5" />
             <SelectField label="Type de sol" value={f.soilType} onChange={set("soilType")} options={["Limoneux","Sableux","Argileux","À dominante limoneuse","Tourbeux","Calcaire","Sol noir argileux","Latérite rouge"]} />
-            <SelectField label="Culture préférée" value={f.crop} onChange={set("crop")} options={["Blé","Riz","Maïs","Soja","Coton","Canne à sucre","Tomate","Pomme de terre","Piment","Arachide"]} />
+            <SelectField label="Culture préférée" value={f.crop} onChange={set("crop")} options={supportedCrops} />
           </div>
         </Card>
         <PrimaryButton onClick={() => onNav("home")}>Enregistrer et démarrer</PrimaryButton>
@@ -551,21 +584,35 @@ function FarmerRegScreen({ onNav }: { onNav: (s: Screen) => void }) {
 function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
   const { device, connecting: isConnecting, saving, error: deviceError, connect, setMode: setDeviceState, refresh: refreshSensor } = useDevice();
   const [syncing, setSyncing] = useState(false);
-  const [showAlert, setShowAlert] = useState(true);
+  const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
   const { field, setField, fieldNames } = useContext(FieldContext);
+  const status = useFieldStatus();
   const isConnected = !!device;
   const deviceState = device?.mode;
   const sensors = device?.sensors ?? { N: 0, P: 0, K: 0, moisture: 0, EC: 0, temperature: 0 };
   const lastUpdated = device ? new Date(device.updatedAt) : null;
 
+  // Moisture and temperature show the averaged values the levels come from.
+  // The other variables are hidden for now (no sensor for them yet).
   const sensorCards = [
-    { label: "Azote (N)", value: sensors.N, unit: "mg/kg", icon: <FlaskConical size={16} />, ok: sensors.N > 140 && sensors.N < 260, color: "text-blue-600", bg: "bg-blue-50" },
-    { label: "Phosphore (P)", value: sensors.P, unit: "mg/kg", icon: <Zap size={16} />, ok: sensors.P > 45 && sensors.P < 110, color: "text-purple-600", bg: "bg-purple-50" },
-    { label: "Potassium (K)", value: sensors.K, unit: "mg/kg", icon: <Sprout size={16} />, ok: sensors.K > 90 && sensors.K < 190, color: "text-green-700", bg: "bg-green-50" },
-    { label: "Humidité du sol", value: sensors.moisture, unit: "%", icon: <Droplets size={16} />, ok: sensors.moisture > 40 && sensors.moisture < 70, color: "text-cyan-600", bg: "bg-cyan-50" },
-    { label: "Conductivité électrique", value: sensors.EC, unit: "dS/m", icon: <Wifi size={16} />, ok: sensors.EC > 1.0 && sensors.EC < 2.2, color: "text-orange-600", bg: "bg-orange-50" },
-    { label: "Température", value: sensors.temperature, unit: "°C", icon: <Thermometer size={16} />, ok: sensors.temperature < 35, color: "text-red-500", bg: "bg-red-50" },
+    { label: "Azote (N)", value: sensors.N, unit: "mg/kg", icon: <FlaskConical size={16} />, level: null, visible: false, color: "text-blue-600", bg: "bg-blue-50" },
+    { label: "Phosphore (P)", value: sensors.P, unit: "mg/kg", icon: <Zap size={16} />, level: null, visible: false, color: "text-purple-600", bg: "bg-purple-50" },
+    { label: "Potassium (K)", value: sensors.K, unit: "mg/kg", icon: <Sprout size={16} />, level: null, visible: false, color: "text-green-700", bg: "bg-green-50" },
+    { label: "Humidité du sol", value: status.readings?.moisture ?? sensors.moisture, unit: "%", icon: <Droplets size={16} />, level: status.levels?.moisture ?? null, visible: true, color: "text-cyan-600", bg: "bg-cyan-50" },
+    { label: "Conductivité électrique", value: sensors.EC, unit: "dS/m", icon: <Wifi size={16} />, level: null, visible: false, color: "text-orange-600", bg: "bg-orange-50" },
+    { label: "Température", value: status.readings?.temperature ?? sensors.temperature, unit: "°C", icon: <Thermometer size={16} />, level: status.levels?.temperature ?? null, visible: true, color: "text-red-500", bg: "bg-red-50" },
   ];
+
+  const alertTitles: Record<Variable, string> = { moisture: "Alerte d’humidité", temperature: "Alerte de température" };
+  const alerts = isConnected && status.levels
+    ? (["moisture", "temperature"] as const).flatMap((variable) => {
+        const level = status.levels![variable];
+        return level === "good" ? [] : [{ variable, title: alertTitles[variable], message: levelMessages[variable][level] }];
+      })
+    : [];
+  // Closing the banner hides this alert only; a different alert shows again.
+  const alertKey = alerts.length ? `${field}|${alerts.map((a) => a.message).join("|")}` : null;
+  const showAlert = alertKey !== null && alertKey !== dismissedAlert;
 
   const score = 78;
 
@@ -576,14 +623,14 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
         <div className="flex items-center justify-between">
           <div>
             <p className="text-green-200 text-[14px] font-bold uppercase tracking-widest">Bonjour</p>
-            <h1 className="text-white text-xl font-extrabold mt-0.5">Ramesh Kumar</h1>
+            <h1 className="text-white text-xl font-extrabold mt-0.5">Nignan Abdoul Rafic</h1>
           </div>
           <div className="flex items-center gap-2.5">
-            <button onClick={() => setShowAlert(!showAlert)} aria-label="Afficher ou masquer l’alerte" className="relative w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-white">
+            <button onClick={() => setDismissedAlert(showAlert ? alertKey : null)} aria-label="Afficher ou masquer l’alerte" className="relative w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-white">
               <Bell size={20} />
-              {showAlert && field === sampleFieldNames[0] && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-accent" />}
+              {alertKey && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-accent" />}
             </button>
-            <div className="w-10 h-10 rounded-full bg-white/20 border-2 border-white/40 flex items-center justify-center text-white font-extrabold text-sm">RK</div>
+            <div className="w-10 h-10 rounded-full bg-white/20 border-2 border-white/40 flex items-center justify-center text-white font-extrabold text-sm">NR</div>
           </div>
         </div>
         {/* Field selector */}
@@ -594,20 +641,32 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
           </select>
           <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-white pointer-events-none" />
         </div>
+        <p className="mt-2 flex items-center gap-1.5 text-green-100 text-sm font-semibold">
+          <Sprout size={15} /> Culture : <span className="text-white font-bold">{status.crop ?? "Non renseignée"}</span>
+        </p>
       </div>
 
       <div className="px-4 pt-4 flex flex-col gap-4">
-        {/* Alert */}
-        {showAlert && field === sampleFieldNames[0] && (
+        {/* Alert: built from the same levels as the badges and the voice report */}
+        {showAlert && (
           <Card className="p-3 border-l-4 border-amber-400 bg-amber-50 !border-amber-200">
             <div className="flex gap-2">
               <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-xs font-bold text-amber-800">Alerte d’humidité · Parcelle Nord</p>
-                <p className="text-[14px] text-amber-700 mt-0.5">L’humidité du sol dépasse la plage optimale. Envisage de suspendre l’irrigation.</p>
+              <div className="flex-1 flex flex-col gap-1.5">
+                {alerts.map((alert) => (
+                  <div key={alert.variable}>
+                    <p className="text-xs font-bold text-amber-800">{alert.title} · {field}</p>
+                    <p className="text-[14px] text-amber-700 mt-0.5">{alert.message}</p>
+                  </div>
+                ))}
               </div>
-              <button onClick={() => setShowAlert(false)} aria-label="Fermer l’alerte" className="text-amber-500 shrink-0"><X size={14} /></button>
+              <button onClick={() => setDismissedAlert(alertKey)} aria-label="Fermer l’alerte" className="text-amber-500 shrink-0"><X size={14} /></button>
             </div>
+          </Card>
+        )}
+        {isConnected && !status.supported && (
+          <Card className="p-3 bg-muted/40">
+            <p className="text-[14px] text-muted-foreground">Les seuils ne sont pas encore définis pour cette culture. Les mesures s’affichent sans évaluation.</p>
           </Card>
         )}
 
@@ -680,7 +739,7 @@ function HomeScreen({ onNav }: { onNav: (s: Screen) => void }) {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              {sensorCards.map((s) => <SensorCard key={s.label} {...s} />)}
+              {sensorCards.filter((s) => s.visible).map(({ visible: _visible, ...s }) => <SensorCard key={s.label} {...s} />)}
             </div>
 
             {/* Soil Health Score */}
@@ -894,7 +953,7 @@ function FertilizerRecScreen({ onNav }: { onNav: (s: Screen) => void }) {
             </Card>
 
             <button className="w-full py-4 rounded-xl bg-gradient-to-r from-green-700 to-green-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all">
-              <Mic size={18} /> Guide audio
+              <Volume2 size={18} /> Guide audio
             </button>
           </>
         )}
@@ -1269,7 +1328,7 @@ function SoilHealthScreen({ onNav }: { onNav: (s: Screen) => void }) {
         </Card>
 
         <button className="w-full py-4 rounded-xl bg-gradient-to-r from-green-700 to-green-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all mb-2">
-          <Mic size={18} /> Écouter les étapes du plan
+          <Volume2 size={18} /> Écouter les étapes du plan
         </button>
       </div>
 
@@ -1347,7 +1406,7 @@ function PlannerScreen({ onNav }: { onNav: (s: Screen) => void }) {
                   <CheckCircle2 size={13} /> Marquer comme fait
                 </button>
                 <button className="flex-1 py-2.5 rounded-xl border border-primary text-primary font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition-all">
-                  <Mic size={13} /> Guide audio
+                  <Volume2 size={13} /> Guide audio
                 </button>
               </div>
             </div>
@@ -1510,7 +1569,24 @@ function ProfileScreen({ onNav }: { onNav: (s: Screen) => void }) {
   const { plots, field, setField, fieldNames } = useContext(FieldContext);
   const [editing, setEditing] = useState(false);
   const [notifs, setNotifs] = useState(true);
-  const [form, setForm] = useState({ farmName: "Ferme de la Vallée verte", fieldName: "Parcelle Nord", area: "2.5", soilType: "Limoneux", crop: "Blé" });
+  const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
+
+  async function changeVoiceLanguage(voiceLanguage: string) {
+    const updated = { ...settings, voiceLanguage };
+    setSavingSettings(true);
+    setSettingsError(false);
+    try {
+      await storeSettings(updated);
+      setSettings(updated);
+    } catch {
+      setSettingsError(true);
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+  const [form, setForm] = useState({ farmName: "Ferme de la Vallée verte", fieldName: "Parcelle Nord", area: "2.5", soilType: "Limoneux", crop: "Maïs" });
   const set = (k: keyof typeof form) => (v: string) => setForm((p) => ({ ...p, [k]: v }));
 
   return (
@@ -1520,16 +1596,16 @@ function ProfileScreen({ onNav }: { onNav: (s: Screen) => void }) {
         <div className="flex flex-col items-center gap-3">
           <div className="relative">
             <div className="w-20 h-20 rounded-full bg-white/20 border-4 border-white/40 flex items-center justify-center">
-              <span className="text-white text-3xl font-extrabold">RK</span>
+              <span className="text-white text-3xl font-extrabold">NR</span>
             </div>
             <button className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-accent flex items-center justify-center shadow-md">
               <Camera size={13} className="text-amber-900" />
             </button>
           </div>
           <div className="text-center">
-            <h1 className="text-white text-xl font-extrabold">Ramesh Kumar</h1>
-            <p className="text-green-200 text-sm font-medium">+91 98765 43210</p>
-            <p className="text-green-200 text-xs">ramesh@example.com</p>
+            <h1 className="text-white text-xl font-extrabold">Nignan Abdoul Rafic</h1>
+            <p className="text-green-200 text-sm font-medium">+226 06 12 34 56</p>
+            <p className="text-green-200 text-xs">rafficagrismart</p>
           </div>
           <div className="flex gap-3">
             {[[String(fieldNames.length), "Parcelles"], ["7,5", "acres"], ["78", "Score"]].map(([val, label]) => (
@@ -1546,7 +1622,7 @@ function ProfileScreen({ onNav }: { onNav: (s: Screen) => void }) {
         {/* Personal info */}
         <Card className="p-4">
           <p className="text-[14px] font-extrabold text-primary uppercase tracking-widest mb-3">Informations personnelles</p>
-          {[["Nom complet", "Ramesh Kumar"], ["Mobile", "+91 98765 43210"], ["E-mail", "ramesh@example.com"]].map(([l, v]) => (
+          {[["Nom complet", "Nignan Abdoul Rafic"], ["Mobile", "+226 06 12 34 56"], ["E-mail", "rafficagrismart"]].map(([l, v]) => (
             <div key={l} className="flex items-center justify-between py-2.5 border-b border-border last:border-0">
               <span className="text-xs text-muted-foreground font-semibold">{l}</span>
               <span className="text-xs font-bold text-foreground">{v}</span>
@@ -1568,7 +1644,7 @@ function ProfileScreen({ onNav }: { onNav: (s: Screen) => void }) {
               <InputField label="Nom de la parcelle" value={form.fieldName} onChange={set("fieldName")} />
               <InputField label="Superficie (acres)" type="number" value={form.area} onChange={set("area")} />
               <SelectField label="Type de sol" value={form.soilType} onChange={set("soilType")} options={["Limoneux","Sableux","Argileux","À dominante limoneuse","Sol noir argileux","Latérite rouge"]} />
-              <SelectField label="Culture préférée" value={form.crop} onChange={set("crop")} options={["Blé","Riz","Maïs","Coton","Soja","Canne à sucre"]} />
+              <SelectField label="Culture préférée" value={form.crop} onChange={set("crop")} options={supportedCrops} />
               <PrimaryButton onClick={() => setEditing(false)}>Enregistrer les modifications</PrimaryButton>
             </div>
           ) : (
@@ -1625,8 +1701,20 @@ function ProfileScreen({ onNav }: { onNav: (s: Screen) => void }) {
               <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${notifs ? "left-6" : "left-0.5"}`} />
             </button>
           </div>
+          <label className="w-full flex items-center gap-3 py-3 border-b border-border">
+            <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center text-primary"><Globe size={15} /></div>
+            <span className="flex-1 text-left text-sm font-semibold text-foreground">Langue de la voix</span>
+            <select value={settings.voiceLanguage} onChange={(e) => changeVoiceLanguage(e.target.value)} disabled={savingSettings}
+              className="text-xs font-semibold text-foreground bg-secondary rounded-lg px-2 py-1.5 focus:outline-none">
+              {voiceLanguages.map((language) => (
+                <option key={language.id} value={language.id} disabled={!language.available}>
+                  {language.available ? language.label : `${language.label} (bientôt)`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {settingsError && <p role="alert" className="text-xs text-destructive py-1">Impossible d’enregistrer la langue. Réessaie.</p>}
           {[
-            [<Globe size={15} />, "Langue", "Français"],
             [<BookOpen size={15} />, "À propos d’AgriSmart", ""],
             [<Shield size={15} />, "Politique de confidentialité", ""],
           ].map(([icon, label, value], i) => (
@@ -1828,6 +1916,7 @@ export default function App() {
   const [field, setField] = useState(() => plots.at(-1)?.name ?? sampleFieldNames[0]);
   const previousScreen = useRef<Screen>("home");
   const fieldNames = [...sampleFieldNames, ...plots.map((plot) => plot.name)];
+  const fieldCrop = plots.find((plot) => plot.name === field)?.crop ?? sampleFieldCrops[field] ?? null;
 
   function nav(s: Screen) {
     if (s === "add-field") previousScreen.current = screen;
@@ -1845,6 +1934,7 @@ export default function App() {
 
   return (
     <DeviceProvider>
+      <FieldStatusProvider field={field} crop={fieldCrop}>
       <FieldContext.Provider value={{ plots, fieldNames, field, setField }}>
         <div className="min-h-screen bg-gray-200 flex items-start justify-center py-0"
           style={{
@@ -1872,6 +1962,7 @@ export default function App() {
           </div>
         </div>
       </FieldContext.Provider>
+      </FieldStatusProvider>
     </DeviceProvider>
   );
 }

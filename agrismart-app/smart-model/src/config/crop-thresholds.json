@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "notes": "Valeurs approximatives pour la présentation. Humidité du sol en % volumique, calibrée pour un sol limoneux. Température de l'air en °C.",
+  "hysteresis": {
+    "moisture": 2,
+    "temperature": 1,
+    "ph": 0.1
+  },
+  "crops": {
+    "tomate": {
+      "label": "Tomate",
+      "ph": { "min": 6.0, "max": 7.0 },
+      "temperature": { "min": 18, "max": 30, "coldBelow": 12, "hotAbove": 32 },
+      "moisture": { "min": 25, "max": 40, "checkTooWet": true }
+    },
+    "mais": {
+      "label": "Maïs",
+      "ph": { "min": 5.8, "max": 7.0 },
+      "temperature": { "min": 20, "max": 32, "coldBelow": 12, "hotAbove": 35 },
+      "moisture": { "min": 20, "max": 38, "checkTooWet": true }
+    },
+    "riz": {
+      "label": "Riz",
+      "ph": { "min": 5.5, "max": 7.0 },
+      "temperature": { "min": 22, "max": 32, "coldBelow": 18, "hotAbove": 35 },
+      "moisture": { "min": 40, "max": 60, "checkTooWet": false }
+    },
+    "sorgho": {
+      "label": "Sorgho",
+      "ph": { "min": 5.5, "max": 7.5 },
+      "temperature": { "min": 22, "max": 35, "coldBelow": 15, "hotAbove": 38 },
+      "moisture": { "min": 15, "max": 35, "checkTooWet": true }
+    },
+    "mil": {
+      "label": "Mil",
+      "ph": { "min": 5.5, "max": 7.5 },
+      "temperature": { "min": 25, "max": 35, "coldBelow": 15, "hotAbove": 40 },
+      "moisture": { "min": 12, "max": 30, "checkTooWet": true }
+    }
+  }
+}

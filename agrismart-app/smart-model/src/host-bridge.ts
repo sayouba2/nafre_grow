@@ -1,7 +1,11 @@
+import voiceLanguages from './config/voice-languages.json'
+import { reportClips } from './field-status'
+
 const channel = 'agrismart:request'
 const replyChannel = 'agrismart:reply'
 
 export type PhotoSource = 'camera' | 'library'
+export type VoiceReportRequest = { language: string; clips: string[] }
 export type PlantRequest = { imageBase64: string; cropType?: string; soil?: string }
 export type PlantReport = {
   sante?: string
@@ -16,6 +20,9 @@ type Actions = {
   'save-device': { input: string; output: void }
   'pick-photo': { input: PhotoSource; output: string | null }
   'analyze-plant': { input: PlantRequest; output: PlantReport }
+  'save-settings': { input: string; output: void }
+  'play-report': { input: VoiceReportRequest; output: boolean }
+  'stop-report': { input: null; output: void }
 }
 
 type Action = keyof Actions
@@ -39,6 +46,7 @@ export function readHostRequest(message: unknown): HostRequest | null {
   if (request.type !== channel || !Number.isSafeInteger(request.id)) return null
   switch (request.action) {
     case 'save-plots':
+    case 'save-settings':
     case 'save-device': return typeof request.value === 'string' ? request as HostRequest : null
     case 'pick-photo': return request.value === 'camera' || request.value === 'library' ? request as HostRequest : null
     case 'analyze-plant': {
@@ -48,6 +56,13 @@ export function readHostRequest(message: unknown): HostRequest | null {
       if (value.soil !== undefined && typeof value.soil !== 'string') return null
       return request as HostRequest
     }
+    case 'play-report': {
+      const value = request.value
+      if (!value || typeof value !== 'object' || !voiceLanguages.some((language) => language.id === value.language)) return null
+      if (!Array.isArray(value.clips) || value.clips.length > 10 || !value.clips.every((clip) => (reportClips as readonly string[]).includes(clip))) return null
+      return request as HostRequest
+    }
+    case 'stop-report': return request as HostRequest
     default: return null
   }
 }

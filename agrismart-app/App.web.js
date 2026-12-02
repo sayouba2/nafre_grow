@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import smartDocument from './smart-model/smartDocument'
 import { documentWithPlots, plotStorageKey } from './smart-model/src/plot-storage'
 import { documentWithDevice, deviceStorageKey } from './smart-model/src/device-storage'
+import { documentWithSettings, settingsStorageKey } from './smart-model/src/settings-storage'
 import { hostReply, readHostRequest } from './smart-model/src/host-bridge'
 import { handleModelRequest } from './model-host'
 
@@ -11,7 +12,7 @@ export default function App() {
     const load = (key) => {
       try { return window.localStorage.getItem(key) } catch { return null }
     }
-    return documentWithDevice(documentWithPlots(smartDocument, load(plotStorageKey)), load(deviceStorageKey))
+    return documentWithSettings(documentWithDevice(documentWithPlots(smartDocument, load(plotStorageKey)), load(deviceStorageKey)), load(settingsStorageKey))
   })
 
   useEffect(() => {

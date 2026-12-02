@@ -1,6 +1,8 @@
 import { analyzeInspection } from './api/sensors'
 import { plotStorageKey, parsePlots } from './smart-model/src/plot-storage'
 import { deviceStorageKey, parseDevice } from './smart-model/src/device-storage'
+import { settingsStorageKey, parseSettings } from './smart-model/src/settings-storage'
+import { playReport, stopReport } from './logic/report-player'
 
 export async function handleModelRequest(request, storage, pickPhoto) {
   switch (request.action) {
@@ -14,6 +16,16 @@ export async function handleModelRequest(request, storage, pickPhoto) {
       await storage.setItem(deviceStorageKey, request.value)
       break
     }
+    case 'save-settings': {
+      if (!parseSettings(request.value)) throw new Error('Réglages invalides')
+      await storage.setItem(settingsStorageKey, request.value)
+      break
+    }
+    case 'play-report':
+      return playReport(request.value.language, request.value.clips)
+    case 'stop-report':
+      stopReport()
+      break
     case 'pick-photo': {
       if (!pickPhoto) throw new Error('Utilise le sélecteur de photos')
       const photo = await pickPhoto(request.value)

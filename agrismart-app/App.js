@@ -8,6 +8,7 @@ import smartDocument from './smart-model/smartDocument'
 import headerColors from './smart-model/src/header-colors.json'
 import { documentWithPlots, plotStorageKey } from './smart-model/src/plot-storage'
 import { documentWithDevice, deviceStorageKey } from './smart-model/src/device-storage'
+import { documentWithSettings, settingsStorageKey } from './smart-model/src/settings-storage'
 import { hostReply, readHostRequest } from './smart-model/src/host-bridge'
 import { pickPlantImage } from './logic/capture'
 import { handleModelRequest } from './model-host'
@@ -19,8 +20,8 @@ export default function App() {
   useEffect(() => {
     let active = true
     const load = (key) => Storage.getItem(key).catch(() => null)
-    Promise.all([load(plotStorageKey), load(deviceStorageKey)]).then(([plots, device]) => {
-      const html = documentWithDevice(documentWithPlots(smartDocument, plots), device)
+    Promise.all([load(plotStorageKey), load(deviceStorageKey), load(settingsStorageKey)]).then(([plots, device, settings]) => {
+      const html = documentWithSettings(documentWithDevice(documentWithPlots(smartDocument, plots), device), settings)
       if (active) setSource({ html, baseUrl: 'about:blank' })
     })
     return () => { active = false }

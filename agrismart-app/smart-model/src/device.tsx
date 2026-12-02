@@ -5,10 +5,26 @@ function rand(min: number, max: number, digits = 1) {
   return Number((Math.random() * (max - min) + min).toFixed(digits))
 }
 
-function measure(mode: DeviceMode): SavedDevice {
+// Simulated sensor. Moisture and temperature drift a little from the previous
+// reading, like a real field, instead of jumping to a new random value each time.
+// They are pulled gently back toward a typical value and kept within bounds.
+const drift = {
+  moisture: { start: [20, 45], step: 1.2, center: 30, bounds: [8, 65] },
+  temperature: { start: [22, 34], step: 0.4, center: 28, bounds: [10, 42] },
+} as const
+
+function next(previous: number | undefined, settings: (typeof drift)[keyof typeof drift]) {
+  if (previous === undefined || !Number.isFinite(previous)) return rand(settings.start[0], settings.start[1])
+  const pull = (settings.center - previous) * 0.03
+  const value = previous + pull + (Math.random() * 2 - 1) * settings.step
+  return Number(Math.min(settings.bounds[1], Math.max(settings.bounds[0], value)).toFixed(1))
+}
+
+function measure(mode: DeviceMode, previous?: SensorData): SavedDevice {
   const sensors: SensorData = {
     N: rand(120, 280, 0), P: rand(40, 120, 0), K: rand(80, 200, 0),
-    moisture: rand(35, 75), EC: rand(0.8, 2.4, 2), temperature: rand(22, 38),
+    moisture: next(previous?.moisture, drift.moisture), EC: rand(0.8, 2.4, 2),
+    temperature: next(previous?.temperature, drift.temperature),
   }
   return { mode, sensors, updatedAt: Date.now() }
 }
@@ -46,7 +62,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (mode !== 'running') return
     const timer = window.setInterval(() => {
-      if (!pendingSave.current) setDevice(measure('running'))
+      if (!pendingSave.current) setDevice((current) => measure('running', current?.sensors))
     }, 3000)
     return () => window.clearInterval(timer)
   }, [mode])
@@ -84,7 +100,7 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   }
 
   function refresh() {
-    if (device) void save(measure(device.mode))
+    if (device) void save(measure(device.mode, device.sensors))
   }
 
   return <DeviceContext.Provider value={{ device, connecting, saving, error, connect, setMode, refresh }}>{children}</DeviceContext.Provider>
