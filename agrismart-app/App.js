@@ -33,10 +33,19 @@ export default function App() {
   async function handleMessage(event) {
     const request = readHostRequest(event.nativeEvent.data)
     if (!request) return
+    const started = Date.now()
     const reply = await handleModelRequest(request, Storage, pickPlantImage).then(
       (value) => hostReply(request.id, true, value),
-      () => hostReply(request.id, false),
+      (failure) => {
+        console.log(`[AgriSmart] ${request.action} a échoué : ${failure?.message ?? failure}`)
+        return hostReply(request.id, false)
+      },
     )
+    // The page gives up on a save after 6 s and shows "Impossible d’enregistrer…".
+    const took = Date.now() - started
+    if (request.action.startsWith('save-') && took > 3000) {
+      console.log(`[AgriSmart] ${request.action} a pris ${(took / 1000).toFixed(1)} s (la page abandonne après 6 s)`)
+    }
     const data = JSON.stringify(reply)
     webView.current?.injectJavaScript(`window.dispatchEvent(new MessageEvent('message', { data: ${data} })); true;`)
   }
