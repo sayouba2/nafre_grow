@@ -2,7 +2,7 @@ import { analyzeInspection, fetchSensors } from './api/sensors'
 import { plotStorageKey, parsePlots } from './smart-model/src/plot-storage'
 import { deviceStorageKey, parseDevice } from './smart-model/src/device-storage'
 import { settingsStorageKey, parseSettings } from './smart-model/src/settings-storage'
-import { playReport, stopReport } from './logic/report-player'
+import { playReport, preloadVoice, stopReport } from './logic/report-player'
 
 export async function handleModelRequest(request, storage, pickPhoto) {
   switch (request.action) {
@@ -17,8 +17,10 @@ export async function handleModelRequest(request, storage, pickPhoto) {
       break
     }
     case 'save-settings': {
-      if (!parseSettings(request.value)) throw new Error('Réglages invalides')
+      const settings = parseSettings(request.value)
+      if (!settings) throw new Error('Réglages invalides')
       await storage.setItem(settingsStorageKey, request.value)
+      preloadVoice(settings.voiceLanguage)
       break
     }
     case 'play-report':

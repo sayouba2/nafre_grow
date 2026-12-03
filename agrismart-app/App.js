@@ -8,10 +8,11 @@ import smartDocument from './smart-model/smartDocument'
 import headerColors from './smart-model/src/header-colors.json'
 import { documentWithPlots, plotStorageKey } from './smart-model/src/plot-storage'
 import { documentWithDevice, deviceStorageKey } from './smart-model/src/device-storage'
-import { documentWithSettings, settingsStorageKey } from './smart-model/src/settings-storage'
+import { defaultSettings, documentWithSettings, parseSettings, settingsStorageKey } from './smart-model/src/settings-storage'
 import { hostReply, readHostRequest } from './smart-model/src/host-bridge'
 import { pickPlantImage } from './logic/capture'
 import { handleModelRequest } from './model-host'
+import { preloadVoice } from './logic/report-player'
 
 export default function App() {
   const webView = useRef(null)
@@ -21,6 +22,8 @@ export default function App() {
     let active = true
     const load = (key) => Storage.getItem(key).catch(() => null)
     Promise.all([load(plotStorageKey), load(deviceStorageKey), load(settingsStorageKey)]).then(([plots, device, settings]) => {
+      // Download the voice report recordings in the background.
+      preloadVoice((parseSettings(settings) ?? defaultSettings).voiceLanguage)
       const html = documentWithSettings(documentWithDevice(documentWithPlots(smartDocument, plots), device), settings)
       if (active) setSource({ html, baseUrl: 'about:blank' })
     })
