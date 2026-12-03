@@ -16,6 +16,17 @@ export const voiceClips = {
     temperature_good: require('./french/temperature/good_temp.m4a'),
     temperature_high: require('./french/temperature/high_temp.m4a'),
   },
+  moore: {
+    opening: require('./moore/opening_mor.m4a'),
+    all_good: require('./moore/all_good_mor.m4a'),
+    closing: require('./moore/closing_mor.m4a'),
+    humidity_low: require('./moore/humidity/low_humidity_mor.m4a'),
+    humidity_good: require('./moore/humidity/good_humiduty_mor.m4a'),
+    humidity_high: require('./moore/humidity/high_humidity_mor.m4a'),
+    temperature_low: require('./moore/temperature/low_temp_mor.m4a'),
+    temperature_good: require('./moore/temperature/good_temp_mor.m4a'),
+    temperature_high: require('./moore/temperature/high_temp_mor.m4a'),
+  },
 }
 
 // Language used when a clip is missing in the chosen language.

@@ -1,5 +1,5 @@
 [
   { "id": "french", "label": "Français", "available": true },
-  { "id": "moore", "label": "Mooré", "available": false },
+  { "id": "moore", "label": "Mooré", "available": true },
   { "id": "dioula", "label": "Dioula", "available": false }
 ]
